@@ -1,22 +1,25 @@
 import Foundation
 
-// Compares per-scope accuracy across two equal-length, nonoverlapping periods.
-// Pooled accuracy across scopes is intentionally not exposed: mixing providers,
-// attempt kinds or timing conditions can reverse the apparent direction.
+// Describes observed accuracy changes between two equal-length, nonoverlapping periods,
+// per scope. It does not establish equal difficulty, independent observations, learning
+// gains or causality. Pooled accuracy across scopes is intentionally not exposed: mixing
+// providers, topics, attempt kinds or timing conditions can reverse the apparent direction.
 
 public enum PracticeAttempt: String, Equatable, Sendable { case first, repeated, unknown }
 public enum PracticeTiming: String, Equatable, Sendable { case timed, untimed, unknown }
 
 public struct PracticeScope: Hashable, Sendable {
     public let provider: String
-    public let topic: String
+    // nil means the topic was not specified; it is a distinct scope, never merged with a named topic.
+    public let topic: String?
     public let attempt: PracticeAttempt
+    // .unknown timing is kept as its own scope so it never merges with timed or untimed records.
     public let timing: PracticeTiming
-    public init(provider: String, topic: String, attempt: PracticeAttempt, timing: PracticeTiming) {
+    public init(provider: String, topic: String?, attempt: PracticeAttempt, timing: PracticeTiming) {
         self.provider = provider; self.topic = topic; self.attempt = attempt; self.timing = timing
     }
-    // Trends are claimed only when attempt kind and timing are both known.
-    var isComparable: Bool { attempt != .unknown && timing != .unknown }
+    // A numerical comparison requires known attempt classification; timing may be unknown.
+    var isComparable: Bool { attempt != .unknown }
 }
 
 // `id` identifies one observation. Re-sending an identical record is ignored;
@@ -43,10 +46,11 @@ public struct PracticePeriod: Equatable, Sendable {
 }
 
 public enum PracticeTrendOutcome: String, Equatable, Sendable {
-    case improved, declined, unchanged
+    // Observed accuracy in the current period is higher, lower or equal to the previous period.
+    case increased, decreased, unchanged
     // Evidence is absent or has zero attempts in at least one period.
     case unavailable
-    // Attempt kind or timing is unknown, so no comparable trend is claimed.
+    // Attempt kind is unknown, so no numerical comparison is reported.
     case notComparable
 }
 
@@ -62,24 +66,25 @@ public struct PracticeScopeTrend: Equatable, Sendable {
 public enum PracticeTrendError: Error, Equatable, Sendable {
     case invalidRecord(id: String)
     case unequalPeriods
+    case reversedPeriods
     case overlappingPeriods
     case conflictingDuplicate(id: String)
     case arithmeticOverflow
 }
 
+// `previous` must end before `current` begins; reversed pairs are rejected rather than sign-flipped.
 public func practiceTrend(
     records: [PracticeRecord],
     previous: PracticePeriod,
     current: PracticePeriod
 ) throws -> [PracticeScopeTrend] {
     guard previous.length == current.length else { throw PracticeTrendError.unequalPeriods }
-    guard previous.lastDay < current.firstDay || current.lastDay < previous.firstDay else {
-        throw PracticeTrendError.overlappingPeriods
-    }
+    guard current.lastDay >= previous.firstDay else { throw PracticeTrendError.reversedPeriods }
+    guard previous.lastDay < current.firstDay else { throw PracticeTrendError.overlappingPeriods }
 
     for record in records {
         let s = record.scope
-        guard !record.id.isEmpty, !s.provider.isEmpty, !s.topic.isEmpty else {
+        guard !record.id.isEmpty, !s.provider.isEmpty, s.topic != "" else {
             throw PracticeTrendError.invalidRecord(id: record.id)
         }
     }
@@ -123,7 +128,7 @@ public func practiceTrend(
                 scope: scope, previous: before, current: after,
                 percentagePointChange: nil, outcome: .unavailable)
         }
-        let outcome: PracticeTrendOutcome = change > 0 ? .improved : change < 0 ? .declined : .unchanged
+        let outcome: PracticeTrendOutcome = change > 0 ? .increased : change < 0 ? .decreased : .unchanged
         return PracticeScopeTrend(
             scope: scope, previous: before, current: after,
             percentagePointChange: change, outcome: outcome)
@@ -136,7 +141,8 @@ private func add(_ counts: Counts, to totals: inout [PracticeScope: Counts], key
     totals[key] = sum
 }
 
+// Named topics are never empty, so "" sorts unspecified topics first and uniquely.
 private func scopeOrder(_ a: PracticeScope, _ b: PracticeScope) -> Bool {
-    (a.provider, a.topic, a.attempt.rawValue, a.timing.rawValue)
-        < (b.provider, b.topic, b.attempt.rawValue, b.timing.rawValue)
+    (a.provider, a.topic ?? "", a.attempt.rawValue, a.timing.rawValue)
+        < (b.provider, b.topic ?? "", b.attempt.rawValue, b.timing.rawValue)
 }

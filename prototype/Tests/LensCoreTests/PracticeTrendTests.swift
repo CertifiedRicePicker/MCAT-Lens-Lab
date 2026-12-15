@@ -4,7 +4,7 @@ import Testing
 
 struct PracticeTrendTests {
     private func scope(
-        _ provider: String, _ topic: String = "bio",
+        _ provider: String, _ topic: String? = "bio",
         _ attempt: PracticeAttempt = .first, _ timing: PracticeTiming = .untimed
     ) -> PracticeScope {
         PracticeScope(provider: provider, topic: topic, attempt: attempt, timing: timing)
@@ -34,15 +34,60 @@ struct PracticeTrendTests {
         #expect(trends.first { $0.scope == b }?.current == Counts(90, 100))
     }
 
-    @Test func withinScopeImprovementAndDecline() throws {
+    @Test func nativeRecordFormatWithUnspecifiedTopicAndUnknownTimingIsDescriptive() throws {
+        let s = scope("Native", nil, .first, .unknown)
+        let trends = try practiceTrend(
+            records: [rec("n1", 0, s, 5, 10), rec("n2", 8, s, 7, 10)], previous: prev, current: curr)
+        #expect(trends.count == 1)
+        #expect(trends[0].outcome == .increased)
+        #expect(abs(trends[0].percentagePointChange! - 20) <= 1e-9)
+        #expect(trends[0].scope.timing == .unknown)
+        #expect(trends[0].scope.topic == nil)
+        #expect(trends[0].previous == Counts(5, 10))
+        #expect(trends[0].current == Counts(7, 10))
+    }
+
+    @Test func unspecifiedAndNamedTopicsStaySeparate() throws {
+        let none = scope("A", nil), bio = scope("A", "bio")
+        let records = [
+            rec("n1", 0, none, 5, 10), rec("n2", 8, none, 7, 10),
+            rec("b1", 0, bio, 9, 10), rec("b2", 8, bio, 1, 10),
+        ]
+        let trends = try practiceTrend(records: records, previous: prev, current: curr)
+        #expect(trends.count == 2)
+        #expect(outcome(trends, none) == .increased)
+        #expect(outcome(trends, bio) == .decreased)
+        #expect(trends.first { $0.scope == none }?.previous == Counts(5, 10))
+        #expect(trends.first { $0.scope == bio }?.previous == Counts(9, 10))
+    }
+
+    @Test func unknownTimingNeverMergesWithKnownTiming() throws {
+        let timed = scope("A", "bio", .first, .timed)
+        let untimed = scope("A", "bio", .first, .untimed)
+        let unknown = scope("A", "bio", .first, .unknown)
+        let records = [
+            rec("t1", 0, timed, 5, 10), rec("t2", 8, timed, 5, 10),
+            rec("u1", 0, untimed, 5, 10), rec("u2", 8, untimed, 6, 10),
+            rec("k1", 0, unknown, 1, 10), rec("k2", 8, unknown, 9, 10),
+        ]
+        let trends = try practiceTrend(records: records, previous: prev, current: curr)
+        #expect(trends.count == 3)
+        #expect(outcome(trends, timed) == .unchanged)
+        #expect(outcome(trends, untimed) == .increased)
+        #expect(outcome(trends, unknown) == .increased)
+        #expect(trends.first { $0.scope == unknown }?.previous == Counts(1, 10))
+        #expect(trends.first { $0.scope == timed }?.current == Counts(5, 10))
+    }
+
+    @Test func withinScopeIncreaseAndDecrease() throws {
         let a = scope("A"), b = scope("B")
         let records = [
             rec("a1", 0, a, 50, 100), rec("a2", 7, a, 70, 100),
             rec("b1", 3, b, 80, 100), rec("b2", 10, b, 60, 100),
         ]
         let trends = try practiceTrend(records: records, previous: prev, current: curr)
-        #expect(outcome(trends, a) == .improved)
-        #expect(outcome(trends, b) == .declined)
+        #expect(outcome(trends, a) == .increased)
+        #expect(outcome(trends, b) == .decreased)
         #expect(abs(trends.first { $0.scope == a }!.percentagePointChange! - 20) <= 1e-9)
         #expect(abs(trends.first { $0.scope == b }!.percentagePointChange! + 20) <= 1e-9)
     }
@@ -81,17 +126,10 @@ struct PracticeTrendTests {
         ]
         let trends = try practiceTrend(records: records, previous: prev, current: curr)
         #expect(trends.count == 3)
-        #expect(outcome(trends, first) == .improved)
-        #expect(outcome(trends, repeated) == .declined)
+        #expect(outcome(trends, first) == .increased)
+        #expect(outcome(trends, repeated) == .decreased)
         #expect(outcome(trends, unknown) == .notComparable)
         #expect(trends.first { $0.scope == unknown }?.percentagePointChange == nil)
-    }
-
-    @Test func unknownTimingIsNotComparable() throws {
-        let s = scope("A", "bio", .first, .unknown)
-        let trends = try practiceTrend(
-            records: [rec("1", 0, s, 1, 10), rec("2", 8, s, 9, 10)], previous: prev, current: curr)
-        #expect(trends.first?.outcome == .notComparable)
     }
 
     @Test func missingEvidenceIsDistinctFromZeroAccuracy() throws {
@@ -111,7 +149,7 @@ struct PracticeTrendTests {
         let a = scope("A")
         let trends = try practiceTrend(
             records: [rec("1", 0, a, 3, 10), rec("2", 8, a, 0, 10)], previous: prev, current: curr)
-        #expect(trends.first?.outcome == .declined)
+        #expect(trends.first?.outcome == .decreased)
         #expect(trends.first?.current == Counts(0, 10))
     }
 
@@ -145,6 +183,10 @@ struct PracticeTrendTests {
             try practiceTrend(
                 records: [rec("x", 0, scope(""), 1, 10)], previous: prev, current: curr)
         }
+        #expect(throws: PracticeTrendError.invalidRecord(id: "y")) {
+            try practiceTrend(
+                records: [rec("y", 0, scope("A", ""), 1, 10)], previous: prev, current: curr)
+        }
     }
 
     @Test func periodValidation() {
@@ -164,6 +206,12 @@ struct PracticeTrendTests {
         }
     }
 
+    @Test func reversedPeriodPairIsRejected() {
+        #expect(throws: PracticeTrendError.reversedPeriods) {
+            try practiceTrend(records: [], previous: curr, current: prev)
+        }
+    }
+
     @Test func arithmeticOverflowIsReportedNotWrapped() {
         let a = scope("A")
         #expect(throws: PracticeTrendError.arithmeticOverflow) {
@@ -175,9 +223,11 @@ struct PracticeTrendTests {
 
     @Test func outputIsDeterministicUnderPermutedInputs() throws {
         let a = scope("A"), b = scope("B", "chem"), c = scope("A", "bio", .repeated)
+        let d = scope("A", nil), e = scope("A", "bio", .first, .unknown)
         let records = [
             rec("1", 0, a, 3, 10), rec("2", 8, a, 7, 10), rec("3", 2, b, 1, 4),
             rec("4", 9, b, 4, 4), rec("5", 1, c, 2, 5), rec("6", 10, c, 1, 5),
+            rec("7", 0, d, 2, 4), rec("8", 9, d, 3, 4), rec("9", 1, e, 1, 2),
         ]
         let forward = try practiceTrend(records: records, previous: prev, current: curr)
         let reversed = try practiceTrend(records: Array(records.reversed()), previous: prev, current: curr)
