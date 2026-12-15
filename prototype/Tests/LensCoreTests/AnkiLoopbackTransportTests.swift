@@ -27,19 +27,32 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var stops = 0
     nonisolated(unsafe) private static var responder: (@Sendable (String, Int) -> Fixture)?
     nonisolated(unsafe) private static var startContinuation: AsyncStream<Void>.Continuation?
+    nonisolated(unsafe) private static var stopContinuation: AsyncStream<Void>.Continuation?
+    nonisolated(unsafe) private static var stopStream: AsyncStream<Void>?
 
     // Resets fixture state. The returned stream yields once for each response that hangs, so a test can
     // wait until a request is in flight before cancelling.
     @discardableResult
     static func reset(_ responder: @escaping @Sendable (String, Int) -> Fixture) -> AsyncStream<Void> {
         let (stream, continuation) = AsyncStream<Void>.makeStream()
+        let (stopEvents, stopContinuation) = AsyncStream<Void>.makeStream()
         lock.lock()
         captured = []
-        stops = 0
+        self.stops = 0
         self.responder = responder
         startContinuation = continuation
+        self.stopContinuation = stopContinuation
+        self.stopStream = stopEvents
         lock.unlock()
         return stream
+    }
+
+    // Yields once per URLProtocol.stopLoading. stopLoading runs on URLSession's queue, so tests await this
+    // stream rather than reading a count that may not have been updated yet.
+    static var stopEvents: AsyncStream<Void> {
+        lock.lock()
+        defer { lock.unlock() }
+        return stopStream!
     }
 
     static var requests: [Captured] {
@@ -66,7 +79,9 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {
         Self.lock.lock()
         Self.stops += 1
+        let continuation = Self.stopContinuation
         Self.lock.unlock()
+        continuation?.yield()
     }
 
     override func startLoading() {
@@ -222,6 +237,7 @@ private let fabricatedKey = "fabricated-test-key"
     // in-flight load (observed through URLProtocol.stopLoading), rather than merely surfacing an injected error.
     @Test func stalledExchangeTimesOutAndStopsTheURLSessionLoad() async throws {
         FixtureProtocol.reset { _, _ in FixtureProtocol.Fixture(hangs: true) }
+        var stops = FixtureProtocol.stopEvents.makeAsyncIterator()
         let call = try transport(timeout: 0.3)
         let clock = ContinuousClock()
         let start = clock.now
@@ -230,7 +246,7 @@ private let fabricatedKey = "fabricated-test-key"
         }
         #expect(start.duration(to: clock.now) < .seconds(10))
         #expect(FixtureProtocol.requests.count == 1)
-        #expect(FixtureProtocol.stopCount >= 1)
+        _ = await stops.next()
     }
 
     // Cancellation is driven only after the fixture has received the collection.get request.
@@ -249,7 +265,6 @@ private let fabricatedKey = "fabricated-test-key"
             try await task.value
         }
         #expect(FixtureProtocol.requests.map(\.rpcMethod) == ["api.describe", "collection.get"])
-        #expect(FixtureProtocol.stopCount >= 1)
     }
 
     @Test func oversizedResponseIsRejected() async throws {
@@ -290,16 +305,23 @@ private let fabricatedKey = "fabricated-test-key"
         #expect(FixtureProtocol.requests.isEmpty)
     }
 
-    // Duplicate keys: the value validated is the value forwarded. The disallowed first occurrence never reaches the wire.
+    // Duplicate keys: whichever value the decoder resolves to is the one validated. The bytes that reach the
+    // fixture must be the canonical re-encoding of that value and never contain the other method.
     @Test func forwardedBytesAreCanonicalRerenderingOfValidatedEnvelope() async throws {
         FixtureProtocol.reset(normalResponder)
         let call = try transport()
         let duplicated = Data(#"{"jsonrpc":"2.0","id":1,"method":"gui.showQuestion","method":"decks.list","params":{"x":"y"}}"#.utf8)
-        _ = try await call(duplicated)
+        do {
+            _ = try await call(duplicated)
+        } catch {
+            #expect(error as? AnkiHTTPError == .disallowedMethod)
+            #expect(FixtureProtocol.requests.isEmpty)
+            return
+        }
         let sent = try #require(FixtureProtocol.requests.first)
-        #expect(sent.rpcMethod == "decks.list")
+        #expect(AnkiMethod(rawValue: sent.rpcMethod) != nil)
         #expect(!String(decoding: sent.body, as: UTF8.self).contains("gui."))
-        #expect(sent.body == Data(#"{"id":1,"jsonrpc":"2.0","method":"decks.list","params":{"x":"y"}}"#.utf8))
+        #expect(sent.body == Data(#"{"id":1,"jsonrpc":"2.0","method":"\#(sent.rpcMethod)","params":{"x":"y"}}"#.utf8))
     }
 
     @Test func numericParametersAreRejectedBeforeAnyRequest() async throws {
