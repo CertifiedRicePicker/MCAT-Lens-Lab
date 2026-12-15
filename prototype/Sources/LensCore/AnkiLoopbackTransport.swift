@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 // Fixed loopback destination of AnkiConnect API v1 at FooSoft/anki-connect 97979f0a0629fedca75748874742c481af98958a
 // (plugin/config.json defaults; plugin/web.py serves POST /api/v1 and checks `Authorization: Bearer <apiKey>`).
