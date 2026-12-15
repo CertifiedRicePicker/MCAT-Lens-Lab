@@ -133,6 +133,42 @@ struct StudyDayPreviewTests {
         }
     }
 
+    @Test func emptyDaysAcceptAllocatorOutputAndRejectImpossibleSnapshots() throws {
+        let tasks = [Task(id: "solo", minutes: 45, earliest: 0, deadline: 3, priority: 1)]
+        let empty = Plan(allocations: [], unplaced: [], warnings: [])
+
+        // Round trip: the validator accepts exactly what the allocator produces without days.
+        try validateStudyPlan(days: [], tasks: [], accepted: empty, commitments: [])
+        let produced = try plan(days: [], tasks: tasks)
+        try validateStudyPlan(days: [], tasks: tasks, accepted: produced, commitments: [])
+
+        // Nothing can be placed without days.
+        #expect(throws: PlanError.invalidInput) {
+            try validateStudyPlan(
+                days: [], tasks: tasks,
+                accepted: Plan(
+                    allocations: [Allocation(task: "solo", day: 0, minutes: 45)],
+                    unplaced: [], warnings: []),
+                commitments: [])
+        }
+        // Protected commitments need a day to reconcile against.
+        #expect(throws: PlanError.invalidInput) {
+            try validateStudyPlan(
+                days: [], tasks: [], accepted: empty,
+                commitments: [StudyCommitment(id: "review", day: 0, minutes: 15, kind: .review)])
+        }
+        // Work cannot silently vanish.
+        #expect(throws: PlanError.invalidInput) {
+            try validateStudyPlan(days: [], tasks: tasks, accepted: empty, commitments: [])
+        }
+        // Preview still requires a concrete day to change.
+        #expect(throws: PlanError.invalidInput) {
+            try previewStudyDayChange(
+                days: [], tasks: [], accepted: empty, commitments: [],
+                change: StudyDayChange(day: 0, capacity: 30))
+        }
+    }
+
     @Test func rejectsInvalidChangesAndInconsistentAcceptedWork() throws {
         let days = [Day(index: 1, capacity: 30)]
         let tasks = [Task(id: "flex", minutes: 40, earliest: 1, deadline: 1, priority: 1)]
