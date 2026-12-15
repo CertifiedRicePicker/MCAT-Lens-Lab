@@ -1,0 +1,36 @@
+name: Portable Swift CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  swift-tests:
+    if: >-
+      github.repository == 'CertifiedRicePicker/MCAT-Lens-Lab' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Record environment
+        run: |
+          git rev-parse HEAD
+          swift --version
+
+      - name: Run portable regression suite
+        run: swift test --package-path prototype -j 2
