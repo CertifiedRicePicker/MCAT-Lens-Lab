@@ -55,11 +55,12 @@ func makeLoopbackTransport(
         }
         request.httpBody = envelope
 
+        let outgoing = request
         let exchange = LoopbackExchange(maxResponseBytes: maxResponseBytes)
         return try await withThrowingTaskGroup(of: Data.self) { group in
             defer { group.cancelAll() }
             group.addTask {
-                try await exchange.perform(request, makeConfiguration: makeConfiguration)
+                try await exchange.perform(outgoing, makeConfiguration: makeConfiguration)
             }
             group.addTask {
                 try await _Concurrency.Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
