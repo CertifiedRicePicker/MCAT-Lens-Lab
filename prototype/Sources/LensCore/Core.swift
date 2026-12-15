@@ -27,7 +27,9 @@ public func percentagePointChange(previous: Counts, current: Counts) -> Double? 
     guard let a = previous.rate, let b = current.rate else { return nil }; return 100*(b-a)
 }
 public func relativeChange(previous: Double, current: Double) -> Double? {
-    guard previous.isFinite, current.isFinite, previous > 0, current >= 0 else { return nil }; return 100*(current/previous-1)
+    guard previous.isFinite, current.isFinite, previous > 0, current >= 0 else { return nil }
+    let change = 100*(current/previous-1)
+    return change.isFinite ? change : nil
 }
 public func nextDurationEstimate(previous: Double, observed: Double, alpha: Double = 0.25) -> Double? {
     guard previous.isFinite, observed.isFinite, alpha.isFinite, previous > 0, observed > 0, (0...1).contains(alpha) else { return nil }; return previous*(1-alpha)+observed*alpha

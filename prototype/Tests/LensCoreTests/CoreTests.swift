@@ -26,6 +26,26 @@ struct CoreTests {
     #expect(abs(nextDurationEstimate(previous: 60, observed: 100)! - 70) <= 1e-9)
     #expect(nextDurationEstimate(previous: 60, observed: 0) == nil)
   }
+  @Test func testRelativeChangeOrdinaryAndValidation() {
+    #expect(abs(relativeChange(previous: 50, current: 75)! - 50) <= 1e-9)
+    #expect(abs(relativeChange(previous: 100, current: 50)! + 50) <= 1e-9)
+    #expect(relativeChange(previous: 100, current: 100)! == 0)
+    #expect(abs(relativeChange(previous: 100, current: 0)! + 100) <= 1e-9)
+    #expect(relativeChange(previous: 0, current: 10) == nil)
+    #expect(relativeChange(previous: -10, current: 10) == nil)
+    #expect(relativeChange(previous: 10, current: -10) == nil)
+    #expect(relativeChange(previous: .infinity, current: 10) == nil)
+    #expect(relativeChange(previous: 10, current: .infinity) == nil)
+    #expect(relativeChange(previous: .nan, current: 10) == nil)
+    #expect(relativeChange(previous: 10, current: .nan) == nil)
+  }
+  @Test func testRelativeChangeOverflow() {
+    #expect(
+      relativeChange(previous: 1e-300, current: .greatestFiniteMagnitude) == nil)
+    #expect(relativeChange(previous: 10, current: 1.79e308) == nil)
+    let large = relativeChange(previous: 100, current: 1.79e307)!
+    #expect(large.isFinite && large > 1e307)
+  }
   @Test func testInterventions() {
     #expect(
       intervention(recall: Counts(470, 500)!, practice: Counts(26, 50)!) == .applicationPractice)
