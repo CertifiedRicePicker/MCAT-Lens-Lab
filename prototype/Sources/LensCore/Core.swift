@@ -94,24 +94,38 @@ public enum PlanError: Error { case invalidInput }
 // Deadline-aware greedy BASELINE, not a complete constraint solver. Reserve protected work first.
 // Input tasks are outstanding work only; pin completed/current commitments outside the solver.
 // An empty day list is valid: nothing can be placed, so every task is reported as unplaced.
+// If the baseline leaves work unplaced, a fixed set of alternate orderings is tried. One is kept only if
+// no task has more unplaced minutes than under the baseline and at least one task has fewer.
 public func plan(days: [Day], tasks: [Task]) throws -> Plan {
     guard Set(days.map(\.index)).count == days.count, Set(tasks.map(\.id)).count == tasks.count,
           days.allSatisfy({$0.index >= 0 && $0.capacity >= 0 && $0.reserved >= 0}),
           tasks.allSatisfy({ !$0.id.isEmpty && $0.minutes > 0 && $0.earliest >= 0 && $0.deadline >= $0.earliest }) else { throw PlanError.invalidInput }
     let sortedDays = days.sorted {$0.index < $1.index}
-    var capacity = [Int:Int](), warnings = [String](), allocations = [Allocation](), unplaced = [Remainder]()
+    var warnings = [String](), initialCapacity = [Int:Int]()
     for d in sortedDays {
         if d.rest && d.reserved > 0 { warnings.append("Day \(d.index): protected rest conflicts with reserved work; review manually.") }
         if d.reserved > d.capacity { warnings.append("Day \(d.index): reserved work exceeds capacity by \(d.reserved-d.capacity) minutes.") }
-        capacity[d.index] = d.rest ? 0 : max(0,d.capacity-d.reserved)
+        initialCapacity[d.index] = d.rest ? 0 : max(0,d.capacity-d.reserved)
     }
-    let ordered = tasks.sorted { a,b in
-        if a.deadline != b.deadline { return a.deadline < b.deadline }
-        if a.priority != b.priority { return a.priority > b.priority }
-        if a.splittable != b.splittable { return !a.splittable }
-        return a.id < b.id
+    var chosen = greedy(sortedDays: sortedDays, capacity: initialCapacity, tasks: tasks, order: baselineOrder)
+    if !chosen.unplaced.isEmpty {
+        let baseline = unplacedByTask(chosen.unplaced)
+        let alternates: [(Task, Task) -> Bool] = [deadlineAtomicPriorityOrder, deadlineAtomicLargestOrder, atomicDeadlineOrder]
+        for order in alternates {
+            let candidate = greedy(sortedDays: sortedDays, capacity: initialCapacity, tasks: tasks, order: order)
+            let unplacedNow = unplacedByTask(candidate.unplaced)
+            let noRegression = tasks.allSatisfy { unplacedNow[$0.id, default: 0] <= baseline[$0.id, default: 0] }
+            let improves = tasks.contains { unplacedNow[$0.id, default: 0] < baseline[$0.id, default: 0] }
+            if noRegression && improves { chosen = candidate; break }
+        }
     }
-    for task in ordered {
+    if !chosen.unplaced.isEmpty { warnings.append("Greedy baseline left work unplaced. Review constraints, reorder tasks or use a solver; this does not prove infeasibility.") }
+    return Plan(allocations:chosen.allocations,unplaced:chosen.unplaced,warnings:warnings)
+}
+
+private func greedy(sortedDays: [Day], capacity initialCapacity: [Int:Int], tasks: [Task], order: (Task, Task) -> Bool) -> (allocations: [Allocation], unplaced: [Remainder]) {
+    var capacity = initialCapacity, allocations = [Allocation](), unplaced = [Remainder]()
+    for task in tasks.sorted(by: order) {
         var remaining = task.minutes
         for d in sortedDays where d.index >= task.earliest && d.index <= task.deadline && remaining > 0 {
             let free = capacity[d.index, default: 0]
@@ -121,6 +135,38 @@ public func plan(days: [Day], tasks: [Task]) throws -> Plan {
         }
         if remaining > 0 { unplaced.append(Remainder(task:task.id,minutes:remaining)) }
     }
-    if !unplaced.isEmpty { warnings.append("Greedy baseline left work unplaced. Review constraints, reorder tasks or use a solver; this does not prove infeasibility.") }
-    return Plan(allocations:allocations,unplaced:unplaced,warnings:warnings)
+    return (allocations, unplaced)
+}
+
+private func unplacedByTask(_ remainders: [Remainder]) -> [String: Int] {
+    Dictionary(uniqueKeysWithValues: remainders.map { ($0.task, $0.minutes) })
+}
+
+private func baselineOrder(_ a: Task, _ b: Task) -> Bool {
+    if a.deadline != b.deadline { return a.deadline < b.deadline }
+    if a.priority != b.priority { return a.priority > b.priority }
+    if a.splittable != b.splittable { return !a.splittable }
+    return a.id < b.id
+}
+
+private func deadlineAtomicPriorityOrder(_ a: Task, _ b: Task) -> Bool {
+    if a.deadline != b.deadline { return a.deadline < b.deadline }
+    if a.splittable != b.splittable { return !a.splittable }
+    if a.priority != b.priority { return a.priority > b.priority }
+    return a.id < b.id
+}
+
+private func deadlineAtomicLargestOrder(_ a: Task, _ b: Task) -> Bool {
+    if a.deadline != b.deadline { return a.deadline < b.deadline }
+    if a.splittable != b.splittable { return !a.splittable }
+    if a.minutes != b.minutes { return a.minutes > b.minutes }
+    if a.priority != b.priority { return a.priority > b.priority }
+    return a.id < b.id
+}
+
+private func atomicDeadlineOrder(_ a: Task, _ b: Task) -> Bool {
+    if a.splittable != b.splittable { return !a.splittable }
+    if a.deadline != b.deadline { return a.deadline < b.deadline }
+    if a.priority != b.priority { return a.priority > b.priority }
+    return a.id < b.id
 }

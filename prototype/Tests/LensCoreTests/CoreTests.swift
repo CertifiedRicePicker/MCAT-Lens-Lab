@@ -351,4 +351,94 @@ struct CoreTests {
     }
     #expect(infeasibilityWarnings.allSatisfy { $0.contains("does not prove infeasibility") })
   }
+
+  @Test func testAlternateOrderingPlacesWhatBaselineStrands() throws {
+    let cases: [([Day], [Task])] = [
+      (
+        [Day(index: 0, capacity: 60), Day(index: 1, capacity: 40)],
+        [
+          Task(id: "flex", minutes: 40, earliest: 0, deadline: 1, priority: 2, splittable: true),
+          Task(id: "atomic", minutes: 60, earliest: 0, deadline: 1, priority: 1, splittable: false),
+        ]
+      ),
+      (
+        [Day(index: 0, capacity: 60), Day(index: 1, capacity: 0), Day(index: 2, capacity: 30)],
+        [
+          Task(id: "U1", minutes: 30, earliest: 0, deadline: 2, priority: 1, splittable: false),
+          Task(id: "U2", minutes: 60, earliest: 0, deadline: 2, priority: 0, splittable: false),
+        ]
+      ),
+      (
+        [Day(index: 0, capacity: 60), Day(index: 1, capacity: 30), Day(index: 2, capacity: 0)],
+        [
+          Task(id: "S", minutes: 30, earliest: 0, deadline: 1, priority: 1, splittable: true),
+          Task(id: "U", minutes: 60, earliest: 0, deadline: 2, priority: 1, splittable: false),
+        ]
+      ),
+    ]
+    for (days, tasks) in cases {
+      let result = try plan(days: days, tasks: tasks)
+      #expect(result.unplaced.isEmpty)
+      #expect(
+        isLegalPlacement(result.allocations, days: days, tasks: tasks, unplaced: result.unplaced))
+      #expect(try plan(days: Array(days.reversed()), tasks: Array(tasks.reversed())) == result)
+    }
+  }
+
+  @Test func testAlternateOrderingRejectedWhenAnotherTaskRegresses() throws {
+    let days = [Day(index: 0, capacity: 60), Day(index: 1, capacity: 60)]
+    let tasks = [
+      Task(id: "X", minutes: 60, earliest: 0, deadline: 0, priority: 1),
+      Task(id: "Y", minutes: 60, earliest: 0, deadline: 1, priority: 2, splittable: false),
+      Task(id: "W", minutes: 60, earliest: 0, deadline: 1, priority: 1, splittable: false),
+    ]
+    let result = try plan(days: days, tasks: tasks)
+    #expect(
+      result.allocations == [
+        Allocation(task: "X", day: 0, minutes: 60), Allocation(task: "Y", day: 1, minutes: 60),
+      ])
+    #expect(result.unplaced == [Remainder(task: "W", minutes: 60)])
+  }
+
+  @Test func testFullyPlacedBaselineIsUnchanged() throws {
+    let bestFit = try plan(
+      days: [Day(index: 0, capacity: 60), Day(index: 1, capacity: 30)],
+      tasks: [
+        Task(id: "A", minutes: 30, earliest: 0, deadline: 1, priority: 1, splittable: false),
+        Task(id: "B", minutes: 30, earliest: 1, deadline: 1, priority: 1, splittable: false),
+      ])
+    #expect(
+      bestFit.allocations == [
+        Allocation(task: "A", day: 0, minutes: 30), Allocation(task: "B", day: 1, minutes: 30),
+      ])
+    #expect(bestFit.unplaced.isEmpty)
+
+    let atomicFirst = try plan(
+      days: [Day(index: 0, capacity: 60), Day(index: 1, capacity: 60)],
+      tasks: [
+        Task(id: "S", minutes: 60, earliest: 0, deadline: 0, priority: 1),
+        Task(id: "U", minutes: 60, earliest: 0, deadline: 1, priority: 1, splittable: false),
+      ])
+    #expect(
+      atomicFirst.allocations == [
+        Allocation(task: "S", day: 0, minutes: 60), Allocation(task: "U", day: 1, minutes: 60),
+      ])
+    #expect(atomicFirst.unplaced.isEmpty)
+  }
+
+  @Test func testSevenDaySchedulePlacementIsLegalAndOrderIndependent() throws {
+    let days = (0..<7).map { index in
+      Day(index: index, capacity: 120, reserved: index == 2 ? 30 : 0, rest: index == 3)
+    }
+    let tasks = [
+      Task(id: "passage", minutes: 150, earliest: 0, deadline: 6, priority: 2),
+      Task(id: "cars", minutes: 120, earliest: 0, deadline: 2, priority: 3, splittable: false),
+      Task(id: "recall", minutes: 90, earliest: 1, deadline: 4, priority: 1),
+      Task(id: "review", minutes: 60, earliest: 4, deadline: 6, priority: 1),
+    ]
+    let result = try plan(days: days, tasks: tasks)
+    #expect(
+      isLegalPlacement(result.allocations, days: days, tasks: tasks, unplaced: result.unplaced))
+    #expect(try plan(days: Array(days.reversed()), tasks: Array(tasks.reversed())) == result)
+  }
 }
