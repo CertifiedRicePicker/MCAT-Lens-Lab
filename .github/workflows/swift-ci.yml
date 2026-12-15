@@ -34,3 +34,20 @@ jobs:
 
       - name: Run portable regression suite
         run: swift test --package-path prototype -j 2
+
+      - name: Verify exact public duration candidate
+        if: github.head_ref == 'lab/verify-public-duration'
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision='badf21e69d670b793d7cca5785682543fa4700d3'
+          work="$(mktemp -d "$RUNNER_TEMP/lens-public.XXXXXX")"
+          git -C "$work" init -q
+          git -C "$work" fetch --depth=1 https://github.com/CertifiedRicePicker/MCAT-Lens-Open.git "$revision"
+          git -C "$work" checkout --detach FETCH_HEAD
+          test "$(git -C "$work" rev-parse HEAD)" = "$revision"
+          echo "Public revision: $revision"
+          swift test --package-path "$work" -j 2
+          swift run --package-path "$work" -j 2 LensDemo
