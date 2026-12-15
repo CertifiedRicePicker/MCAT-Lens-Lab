@@ -93,6 +93,40 @@ struct StudyDayPreviewTests {
         #expect(preview.proposed.warnings.contains { $0.contains("does not prove infeasibility") })
     }
 
+    @Test func previewMovesAtomicWorkAsAWholeWhenCapacityShrinks() throws {
+        let days = [
+            Day(index: 1, capacity: 20),
+            Day(index: 3, capacity: 110, reserved: 20),
+            Day(index: 5, capacity: 90)
+        ]
+        let tasks = [
+            Task(id: "full-length-exam", minutes: 90, earliest: 3, deadline: 5, priority: 2, splittable: false),
+            Task(id: "recall", minutes: 20, earliest: 1, deadline: 5, priority: 1)
+        ]
+        let commitments = [StudyCommitment(id: "locked-review", day: 3, minutes: 20, kind: .locked)]
+        let accepted = try plan(days: days, tasks: tasks)
+        #expect(accepted.allocations == [
+            Allocation(task: "full-length-exam", day: 3, minutes: 90),
+            Allocation(task: "recall", day: 1, minutes: 20)
+        ])
+
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments,
+            change: StudyDayChange(day: 3, capacity: 100))
+
+        #expect(preview.proposed.allocations == [
+            Allocation(task: "recall", day: 1, minutes: 20),
+            Allocation(task: "full-length-exam", day: 5, minutes: 90)
+        ])
+        #expect(preview.proposed.unplaced.isEmpty)
+        #expect(preview.commitments == commitments)
+        #expect(preview.conflicts.isEmpty)
+        try validateStudyPlan(
+            days: [Day(index: 1, capacity: 20), Day(index: 3, capacity: 100, reserved: 20),
+                   Day(index: 5, capacity: 90)],
+            tasks: tasks, accepted: preview.proposed, commitments: commitments)
+    }
+
     @Test func replayIsIdenticalWithPermutedInputs() throws {
         let days = [Day(index: 2, capacity: 70, reserved: 40), Day(index: 5, capacity: 40)]
         let tasks = [
