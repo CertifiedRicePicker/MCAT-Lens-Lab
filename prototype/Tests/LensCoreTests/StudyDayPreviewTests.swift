@@ -186,4 +186,46 @@ struct StudyDayPreviewTests {
                 change: StudyDayChange(day: 1, capacity: 20))
         }
     }
+
+    @Test func alternateOrderingSurvivesPreviewAndValidation() throws {
+        let days = [
+            Day(index: 0, capacity: 20),
+            Day(index: 1, capacity: 140, reserved: 20),
+            Day(index: 2, capacity: 40),
+        ]
+        let tasks = [
+            Task(id: "flex", minutes: 60, earliest: 0, deadline: 2, priority: 2),
+            Task(id: "atomic", minutes: 60, earliest: 1, deadline: 2, priority: 1, splittable: false),
+        ]
+        let commitments = [StudyCommitment(id: "lab-block", day: 1, minutes: 20, kind: .locked)]
+        let accepted = try plan(days: days, tasks: tasks)
+        #expect(accepted.unplaced.isEmpty)
+        let change = StudyDayChange(day: 1, capacity: 80)
+        let revisedDays = [
+            Day(index: 0, capacity: 20),
+            Day(index: 1, capacity: 80, reserved: 20),
+            Day(index: 2, capacity: 40),
+        ]
+
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments, change: change)
+
+        #expect(preview.original == accepted)
+        #expect(preview.commitments == commitments)
+        #expect(preview.conflicts.isEmpty)
+        #expect(
+            preview.proposed.allocations == [
+                Allocation(task: "flex", day: 0, minutes: 20),
+                Allocation(task: "atomic", day: 1, minutes: 60),
+                Allocation(task: "flex", day: 2, minutes: 40),
+            ])
+        #expect(preview.proposed.unplaced.isEmpty)
+        let flexMinutes = preview.proposed.allocations.filter { $0.task == "flex" }.map(\.minutes)
+        #expect(flexMinutes.reduce(0, +) == 60)
+        try validateStudyPlan(
+            days: revisedDays, tasks: tasks, accepted: preview.proposed, commitments: commitments)
+        let repeated = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments, change: change)
+        #expect(repeated == preview)
+    }
 }
