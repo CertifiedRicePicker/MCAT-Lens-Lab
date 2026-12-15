@@ -191,7 +191,7 @@ private let fabricatedKey = "fabricated-test-key"
     @Test func cancellationDoesNotBlockOnAHungResponse() async {
         FixtureProtocol.reset { _, _ in FixtureProtocol.Fixture(hangs: true) }
         let call = transport()
-        let task = Task { try await call(describeRequest) }
+        let task = _Concurrency.Task { try await call(describeRequest) }
         task.cancel()
         await #expect(throws: CancellationError.self) {
             try await task.value
