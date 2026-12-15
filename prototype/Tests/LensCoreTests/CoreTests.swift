@@ -78,6 +78,60 @@ struct CoreTests {
         standardConditions: true
       ).total == nil)
   }
+  private func exam(_ id: String, _ day: Int, _ total: Int) -> Exam {
+    let remainder = total - 472, quotient = remainder / 4, rem = remainder % 4
+    return Exam(
+      id: id, day: day,
+      sections: [118 + quotient, 118 + quotient, 118 + quotient + (rem > 0 ? 1 : 0), 118 + quotient + (rem > 1 ? 1 : 0)],
+      official: true, firstAttempt: true, standardConditions: true)
+  }
+  @Test func testBenchmarkIdenticalDuplicates() {
+    let single = [exam("a", 10, 508), exam("b", 9, 500)]
+    let expected = Benchmark(median: 504, observedRange: 500...508, count: 2)
+    #expect(benchmark(single, asOf: 20) == expected)
+    #expect(benchmark(single + [exam("a", 10, 508)], asOf: 20) == expected)
+    #expect(benchmark([exam("a", 10, 508), exam("a", 10, 508), exam("a", 10, 508)], asOf: 20) == nil)
+  }
+  @Test func testBenchmarkConflictingSameDayDuplicatesAreExcluded() {
+    let conflicting = [
+      exam("a", 10, 508), exam("a", 10, 512), exam("b", 9, 500), exam("c", 8, 496),
+    ]
+    let expected = Benchmark(median: 498, observedRange: 496...500, count: 2)
+    let permutations = [
+      conflicting,
+      Array(conflicting.reversed()),
+      [conflicting[2], conflicting[0], conflicting[3], conflicting[1]],
+      [conflicting[1], conflicting[3], conflicting[0], conflicting[2]],
+      [conflicting[3], conflicting[2], conflicting[1], conflicting[0]],
+    ]
+    for permutation in permutations {
+      #expect(benchmark(permutation, asOf: 20) == expected)
+    }
+    #expect(benchmark([exam("a", 10, 508), exam("a", 10, 512)], asOf: 20) == nil)
+    #expect(
+      benchmark([exam("a", 10, 508), exam("a", 10, 512), exam("b", 9, 500)], asOf: 20) == nil)
+  }
+  @Test func testBenchmarkConflictScopeRecencyAndWindow() {
+    let ineligibleDuplicate = Exam(
+      id: "a", day: 10, sections: [128, 128, 128, 128], official: true, firstAttempt: false,
+      standardConditions: true)
+    #expect(
+      benchmark([exam("a", 10, 508), ineligibleDuplicate, exam("b", 9, 500)], asOf: 20)
+        == Benchmark(median: 504, observedRange: 500...508, count: 2))
+    #expect(
+      benchmark(
+        [exam("a", 10, 508), exam("a", 10, 512), exam("a", 5, 500), exam("b", 5, 490)], asOf: 20)
+        == Benchmark(median: 495, observedRange: 490...500, count: 2))
+    let window = [
+      exam("a", 12, 520), exam("a", 12, 524), exam("b", 11, 516), exam("c", 10, 512),
+      exam("d", 9, 508),
+    ]
+    #expect(
+      benchmark(window, asOf: 20) == Benchmark(median: 512, observedRange: 508...516, count: 3))
+    #expect(
+      benchmark(Array(window.reversed()), asOf: 20)
+        == Benchmark(median: 512, observedRange: 508...516, count: 3))
+  }
   @Test func testRestAndReservedCapacity() throws {
     let result = try plan(
       days: [
