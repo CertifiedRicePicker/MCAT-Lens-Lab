@@ -82,8 +82,13 @@ struct CoreTests {
     let remainder = total - 472, quotient = remainder / 4, rem = remainder % 4
     return Exam(
       id: id, day: day,
-      sections: [118 + quotient, 118 + quotient, 118 + quotient + (rem > 0 ? 1 : 0), 118 + quotient + (rem > 1 ? 1 : 0)],
+      sections: (0..<4).map { 118 + quotient + ($0 < rem ? 1 : 0) },
       official: true, firstAttempt: true, standardConditions: true)
+  }
+  @Test func testBenchmarkFixtureTotals() {
+    for total in 472...528 {
+      #expect(exam("fixture", 0, total).total == total)
+    }
   }
   @Test func testBenchmarkIdenticalDuplicates() {
     let single = [exam("a", 10, 508), exam("b", 9, 500)]
