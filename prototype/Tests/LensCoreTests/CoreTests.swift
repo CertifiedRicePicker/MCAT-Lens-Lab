@@ -23,8 +23,38 @@ struct CoreTests {
       abs(percentagePointChange(previous: Counts(70, 100)!, current: Counts(80, 100)!)! - 10)
         <= 1e-9)
     #expect(relativeChange(previous: 0, current: 10) == nil)
+  }
+  @Test func testNextDurationEstimateOrdinaryAndAlphaBoundaries() {
     #expect(abs(nextDurationEstimate(previous: 60, observed: 100)! - 70) <= 1e-9)
-    #expect(nextDurationEstimate(previous: 60, observed: 0) == nil)
+    #expect(abs(nextDurationEstimate(previous: 100, observed: 60)! - 90) <= 1e-9)
+    #expect(nextDurationEstimate(previous: 60, observed: 100, alpha: 0) == 60)
+    #expect(nextDurationEstimate(previous: 60, observed: 100, alpha: 1) == 100)
+    #expect(nextDurationEstimate(previous: 42, observed: 42, alpha: 0.6) == 42)
+  }
+  @Test func testNextDurationEstimateRejectsInvalidInputs() {
+    #expect(nextDurationEstimate(previous: 0, observed: 10) == nil)
+    #expect(nextDurationEstimate(previous: -1, observed: 10) == nil)
+    #expect(nextDurationEstimate(previous: .infinity, observed: 10) == nil)
+    #expect(nextDurationEstimate(previous: .nan, observed: 10) == nil)
+    #expect(nextDurationEstimate(previous: 10, observed: 0) == nil)
+    #expect(nextDurationEstimate(previous: 10, observed: -1) == nil)
+    #expect(nextDurationEstimate(previous: 10, observed: .infinity) == nil)
+    #expect(nextDurationEstimate(previous: 10, observed: .nan) == nil)
+    #expect(nextDurationEstimate(previous: 10, observed: 20, alpha: -0.1) == nil)
+    #expect(nextDurationEstimate(previous: 10, observed: 20, alpha: 1.1) == nil)
+    #expect(nextDurationEstimate(previous: 10, observed: 20, alpha: .infinity) == nil)
+    #expect(nextDurationEstimate(previous: 10, observed: 20, alpha: .nan) == nil)
+  }
+  @Test func testNextDurationEstimateExtremeAndSubnormalValues() {
+    let largest = Double.greatestFiniteMagnitude
+    let extreme = nextDurationEstimate(previous: largest, observed: largest / 2, alpha: 0.5)!
+    #expect(extreme.isFinite && extreme > 0)
+    #expect(extreme >= largest / 2 && extreme <= largest)
+
+    let least = Double.leastNonzeroMagnitude
+    let subnormal = nextDurationEstimate(previous: least, observed: least, alpha: 0.5)!
+    #expect(subnormal == least)
+    #expect(subnormal.isFinite && subnormal > 0)
   }
   @Test func testRelativeChangeOrdinaryAndValidation() {
     #expect(abs(relativeChange(previous: 50, current: 75)! - 50) <= 1e-9)
