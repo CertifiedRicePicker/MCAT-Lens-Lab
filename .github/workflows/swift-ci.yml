@@ -34,3 +34,66 @@ jobs:
 
       - name: Run portable regression suite
         run: swift test --package-path prototype -j 2
+
+      - name: Verify exact public package and remote consumer
+        if: github.head_ref == 'lab/core-04-remote-check'
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision='aa5e445e61c79b0ee8055a2c7a3ca9c344ec85bb'
+          work="$(mktemp -d "$RUNNER_TEMP/lens-remote.XXXXXX")"
+          mkdir -p "$work/public" "$work/consumer/Sources/LensConsumer"
+          git -C "$work/public" init -q
+          git -C "$work/public" fetch --depth=1 https://github.com/CertifiedRicePicker/MCAT-Lens-Open.git "$revision"
+          git -C "$work/public" checkout --detach FETCH_HEAD
+          test "$(git -C "$work/public" rev-parse HEAD)" = "$revision"
+          echo "Public revision: $revision"
+          swift test --package-path "$work/public" -j 2
+          swift run --package-path "$work/public" -j 2 LensDemo
+          cat > "$work/consumer/Package.swift" <<'SWIFT'
+          // swift-tools-version: 6.0
+          import PackageDescription
+          let package = Package(
+              name: "LensConsumer",
+              platforms: [.macOS(.v14)],
+              dependencies: [
+                  .package(url: "https://github.com/CertifiedRicePicker/MCAT-Lens-Open.git",
+                           revision: "aa5e445e61c79b0ee8055a2c7a3ca9c344ec85bb")
+              ],
+              targets: [
+                  .executableTarget(name: "LensConsumer", dependencies: [
+                      .product(name: "LensCore", package: "MCAT-Lens-Open")
+                  ])
+              ]
+          )
+          SWIFT
+          cat > "$work/consumer/Sources/LensConsumer/main.swift" <<'SWIFT'
+          import LensCore
+          let days = [
+              Day(index: 0, capacity: 120, reserved: 30),
+              Day(index: 1, capacity: 90)
+          ]
+          let tasks = [
+              LensCore.Task(id: "project-research", minutes: 120,
+                            earliest: 0, deadline: 1, priority: 2)
+          ]
+          let result = try plan(days: days, tasks: tasks)
+          precondition(result.allocations.map(\.day) == [0, 1])
+          precondition(result.allocations.map(\.minutes) == [90, 30])
+          precondition(result.unplaced.isEmpty)
+          print("REMOTE CONSUMER PASS: 90 + 30 minutes, no remainder")
+          SWIFT
+          swift package --package-path "$work/consumer" resolve
+          python3 - "$work/consumer/Package.resolved" "$revision" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              data = json.load(f)
+          pins = data["pins"]
+          assert len(pins) == 1, pins
+          assert pins[0]["identity"].lower() == "mcat-lens-open", pins
+          assert pins[0]["state"]["revision"] == sys.argv[2], pins
+          print("Resolved remote pin:", pins[0]["state"]["revision"])
+          PY
+          swift run --package-path "$work/consumer" -j 2 LensConsumer
