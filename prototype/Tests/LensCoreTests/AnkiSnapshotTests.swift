@@ -6,10 +6,10 @@ import Testing
 struct AnkiSnapshotTests {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private let describeOK = #"{"apiVersion":1,"methods":["api.describe","collection.get","decks.list","decks.getCounts"]}"#
-    private let collectionOK = #"{"collectionId":"col-1","session":"sess-A","scheduler":"v3"}"#
+    private let describeOK = #"{"apiMajor":1,"ankiVersion":"25.02.7","schema":{"version":1},"methods":[{"name":"api.describe","available":true,"reason":null},{"name":"collection.get","available":true,"reason":null},{"name":"decks.list","available":true,"reason":null},{"name":"decks.getCounts","available":true,"reason":null}],"limits":{"maxBatch":100}}"#
+    private let collectionOK = #"{"profile":"Main","session":"sess-A","scheduler":"fsrs"}"#
     private let decksOK = #"[{"id":"1001","name":"Biochemistry","kind":"normal"},{"id":"1002","name":"Biochemistry::Enzymes","kind":"normal"},{"id":"1003","name":"Filtered","kind":"filtered"}]"#
-    private let countsOK = #"{"new":5,"learning":2,"review":11,"total":18}"#
+    private let countsOK = #"{"deckId":"1001","new":5,"learning":2,"review":11,"total":18}"#
 
     // Fabricated Anki stand-in. Each response echoes the request id unless overridden.
     private final class FakeAnki: @unchecked Sendable {
@@ -71,23 +71,30 @@ struct AnkiSnapshotTests {
         do { _ = try body(); return nil } catch { return error as? AnkiSnapshotError }
     }
 
-    private func countsJSON(new: String, learning: String, review: String, total: String) -> String {
-        #"{"new":\#(new),"learning":\#(learning),"review":\#(review),"total":\#(total)}"#
+    private func countsJSON(
+        new: String, learning: String, review: String, total: String, deckId: String = "1001"
+    ) -> String {
+        #"{"deckId":"\#(deckId)","new":\#(new),"learning":\#(learning),"review":\#(review),"total":\#(total)}"#
     }
 
+    private func describeWithMethods(_ methods: String) -> String {
+        #"{"apiMajor":1,"ankiVersion":"25.02.7","schema":{},"methods":[\#(methods)],"limits":{}}"#
+    }
+
+    private let allMethodsAvailable = #"{"name":"api.describe","available":true},{"name":"collection.get","available":true},{"name":"decks.list","available":true},{"name":"decks.getCounts","available":true}"#
+
     @Test func validSnapshotKeepsIdentityCountsAndFreshness() throws {
-        let f = fake()
-        let snap = try assemble(f)
-        #expect(snap.collectionID == "col-1")
+        let snap = try assemble(fake())
+        #expect(snap.profile == "Main")
         #expect(snap.session == "sess-A")
-        #expect(snap.scheduler == .v3)
-        #expect(snap.deckID == "1001")
+        #expect(snap.scheduler == .fsrs)
+        #expect(snap.deckID == AnkiEntityID("1001"))
         #expect(snap.deckName == "Biochemistry")
         #expect(snap.counts == AnkiDeckCounts(new: 5, learning: 2, review: 11, total: 18))
         #expect(snap.age(at: t0.addingTimeInterval(60)) == 60)
     }
 
-    @Test func requestsUseDocumentedMethodsSequentialIDsAndExplicitChildren() throws {
+    @Test func requestsAreSessionBoundAndUseSequentialIDs() throws {
         let f = fake()
         _ = try assemble(f)
         #expect(f.requests.count == 5)
@@ -96,6 +103,7 @@ struct AnkiSnapshotTests {
                 struct Deck: Decodable { let id: String }
                 let deck: Deck?
                 let includeChildren: Bool?
+                let session: String?
             }
             let jsonrpc: String
             let id: Int
@@ -106,9 +114,14 @@ struct AnkiSnapshotTests {
         #expect(sent.map(\.method) == ["api.describe", "collection.get", "decks.list", "decks.getCounts", "collection.get"])
         #expect(sent.map(\.id) == [1, 2, 3, 4, 5])
         #expect(sent.allSatisfy { $0.jsonrpc == "2.0" })
+        #expect(sent[1].params?.session == nil)
+        #expect(!String(decoding: f.requests[1], as: UTF8.self).contains("session"))
+        #expect(sent[2].params?.session == "sess-A")
         let counts = try #require(sent[3].params)
         #expect(counts.deck?.id == "1001")
         #expect(counts.includeChildren == true)
+        #expect(counts.session == "sess-A")
+        #expect(sent[4].params?.session == "sess-A")
     }
 
     @Test func allZeroCountsAreValidAndDistinctFromMissing() throws {
@@ -122,13 +135,28 @@ struct AnkiSnapshotTests {
         #expect(try assemble(f).counts.total == 7)
     }
 
+    @Test func independentlyValidCountsArePreservedWithoutCrossFieldSumCheck() throws {
+        let f = fake(counts: countsJSON(new: "10", learning: "10", review: "10", total: "18"))
+        #expect(try assemble(f).counts == AnkiDeckCounts(new: 10, learning: 10, review: 10, total: 18))
+    }
+
     @Test func missingCountFieldIsMalformed() {
-        let f = fake(counts: #"{"new":5,"review":11,"total":18}"#)
+        let f = fake(counts: #"{"deckId":"1001","new":5,"review":11,"total":18}"#)
         #expect(thrownError { try assemble(f) } == .malformedResponse(.decksGetCounts))
     }
 
+    @Test func missingReturnedDeckIDIsMalformed() {
+        let f = fake(counts: #"{"new":5,"learning":2,"review":11,"total":18}"#)
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.decksGetCounts))
+    }
+
+    @Test func returnedDeckIDMustMatchRequestedDeck() {
+        let f = fake(counts: countsJSON(new: "5", learning: "2", review: "11", total: "18", deckId: "1002"))
+        #expect(thrownError { try assemble(f) } == .deckIDMismatch(expected: "1001", actual: "1002"))
+    }
+
     @Test func missingDescribeVersionIsMalformed() {
-        let f = fake(describe: #"{"methods":["collection.get","decks.list","decks.getCounts"]}"#)
+        let f = fake(describe: #"{"ankiVersion":"25.02.7","schema":{},"methods":[\#(allMethodsAvailable)],"limits":{}}"#)
         #expect(thrownError { try assemble(f) } == .malformedResponse(.apiDescribe))
     }
 
@@ -147,20 +175,21 @@ struct AnkiSnapshotTests {
         #expect(thrownError { try assemble(f) } == .malformedResponse(.decksGetCounts))
     }
 
-    @Test func dueCountsExceedingTotalAreInconsistent() {
-        let f = fake(counts: countsJSON(new: "10", learning: "10", review: "10", total: "18"))
-        #expect(thrownError { try assemble(f) } == .inconsistentCounts)
+    @Test func invalidDeckIDsAreRejectedBeforeAnyCall() {
+        for raw in ["", "0", "-1", "+1", "007", " 1001", "1001 ", "abc", "1.0", "9223372036854775808"] {
+            let f = fake()
+            #expect(thrownError { try assemble(f, deckID: raw) } == .invalidDeckID, "\(raw)")
+            #expect(f.requests.isEmpty)
+        }
     }
 
-    @Test func dueSumOverflowIsInconsistent() {
-        let f = fake(counts: countsJSON(new: "9223372036854775807", learning: "1", review: "0", total: "9223372036854775807"))
-        #expect(thrownError { try assemble(f) } == .inconsistentCounts)
+    @Test func int64BoundaryDeckIDIsAccepted() {
+        #expect(AnkiEntityID("9223372036854775807")?.rawValue == "9223372036854775807")
     }
 
-    @Test func emptyDeckIDIsRejectedBeforeAnyCall() {
-        let f = fake()
-        #expect(thrownError { try assemble(f, deckID: "") } == .invalidDeckID)
-        #expect(f.requests.isEmpty)
+    @Test func listedDeckWithInvalidIDIsMalformed() {
+        let f = fake(decks: #"[{"id":"0","name":"Bad","kind":"normal"},{"id":"1001","name":"Biochemistry","kind":"normal"}]"#)
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.decksList))
     }
 
     @Test func unknownDeckIDIsMissing() {
@@ -184,19 +213,29 @@ struct AnkiSnapshotTests {
         #expect(thrownError { try assemble(f) } == .duplicateDeck(id: "1001"))
     }
 
-    @Test func missingCapabilityIsRejected() {
-        let f = fake(describe: #"{"apiVersion":1,"methods":["api.describe","collection.get","decks.list"]}"#)
+    @Test func absentCapabilityIsRejected() {
+        let f = fake(describe: describeWithMethods(#"{"name":"api.describe","available":true},{"name":"collection.get","available":true},{"name":"decks.list","available":true}"#))
         #expect(thrownError { try assemble(f) } == .missingCapability("decks.getCounts"))
     }
 
+    @Test func unavailableCapabilityIsRejectedEvenWhenListed() {
+        let f = fake(describe: describeWithMethods(#"{"name":"api.describe","available":true},{"name":"collection.get","available":true},{"name":"decks.list","available":false,"reason":"disabled"},{"name":"decks.getCounts","available":true}"#))
+        #expect(thrownError { try assemble(f) } == .missingCapability("decks.list"))
+    }
+
     @Test func unsupportedAPIMajorVersionIsRejected() {
-        let f = fake(describe: #"{"apiVersion":2,"methods":["api.describe","collection.get","decks.list","decks.getCounts"]}"#)
+        let f = fake(describe: #"{"apiMajor":2,"ankiVersion":"26.0","schema":{},"methods":[\#(allMethodsAvailable)],"limits":{}}"#)
         #expect(thrownError { try assemble(f) } == .unsupportedAPIVersion(2))
     }
 
     @Test func unsupportedSchedulerIsRejected() {
-        let f = fake(collection: #"{"collectionId":"col-1","session":"sess-A","scheduler":"v9"}"#)
-        #expect(thrownError { try assemble(f) } == .unsupportedScheduler("v9"))
+        let f = fake(collection: #"{"profile":"Main","session":"sess-A","scheduler":"v3"}"#)
+        #expect(thrownError { try assemble(f) } == .unsupportedScheduler("v3"))
+    }
+
+    @Test func emptySessionIsMalformed() {
+        let f = fake(collection: #"{"profile":"Main","session":"","scheduler":"sm2"}"#)
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.collectionGet))
     }
 
     @Test func mismatchedResponseIDIsRejected() {
@@ -217,15 +256,21 @@ struct AnkiSnapshotTests {
         #expect(thrownError { try assemble(f) } == .apiError(code: -32000, message: "collection unavailable"))
     }
 
-    @Test func changedSessionDuringAssemblyIsRejected() {
+    @Test func staleSessionIsRejected() {
         let f = fake()
-        f.collectionResults = [collectionOK, #"{"collectionId":"col-1","session":"sess-B","scheduler":"v3"}"#]
+        f.collectionResults = [collectionOK, #"{"profile":"Main","session":"sess-B","scheduler":"fsrs"}"#]
+        #expect(thrownError { try assemble(f) } == .staleSession)
+    }
+
+    @Test func changedProfileDuringAssemblyIsRejected() {
+        let f = fake()
+        f.collectionResults = [collectionOK, #"{"profile":"Other","session":"sess-A","scheduler":"fsrs"}"#]
         #expect(thrownError { try assemble(f) } == .collectionChanged)
     }
 
-    @Test func changedCollectionDuringAssemblyIsRejected() {
+    @Test func changedSchedulerDuringAssemblyIsRejected() {
         let f = fake()
-        f.collectionResults = [collectionOK, #"{"collectionId":"col-2","session":"sess-A","scheduler":"v3"}"#]
+        f.collectionResults = [collectionOK, #"{"profile":"Main","session":"sess-A","scheduler":"sm2"}"#]
         #expect(thrownError { try assemble(f) } == .collectionChanged)
     }
 
