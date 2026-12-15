@@ -51,7 +51,7 @@ public struct Benchmark: Equatable, Sendable {
 public func benchmark(_ exams: [Exam], asOf: Int, maxAge: Int = 42) -> Benchmark? {
     guard asOf >= 0, maxAge >= 0 else { return nil }
     let eligible = exams.filter { $0.day >= 0 && $0.day <= asOf && asOf-$0.day <= maxAge && !$0.id.isEmpty && $0.total != nil && $0.official && $0.firstAttempt && $0.standardConditions }
-    let reconciled = Dictionary(grouping: eligible) { ($0.id, $0.day) }.values.flatMap { group in Set(group.compactMap { $0.total }).count <= 1 ? group : [] }
+    let reconciled = Dictionary(grouping: eligible) { $0.id }.values.flatMap { records in Dictionary(grouping: records) { $0.day }.values.flatMap { group in Set(group.compactMap { $0.total }).count <= 1 ? group : [] } }
     let ordered = reconciled.sorted { ($0.day,$0.id) > ($1.day,$1.id) }
     var seen = Set<String>(), scores = [Int]()
     for e in ordered where seen.insert(e.id).inserted { if let score = e.total { scores.append(score) }; if scores.count == 3 { break } }
