@@ -58,7 +58,7 @@ public enum AnkiSnapshotError: Error, Equatable, Sendable {
 public func assembleAnkiSnapshot(
     deckID: String,
     retrievedAt: Date,
-    transport: AnkiTransport
+    transport: @escaping AnkiTransport
 ) throws -> AnkiSnapshot {
     guard !deckID.isEmpty else { throw AnkiSnapshotError.invalidDeckID }
     var rpc = RPCClient(transport: transport)
