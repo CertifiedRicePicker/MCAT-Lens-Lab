@@ -62,7 +62,7 @@ func makeLoopbackTransport(
                 try await exchange.perform(request, makeConfiguration: makeConfiguration)
             }
             group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                try await _Concurrency.Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                 throw AnkiHTTPError.timeout
             }
             guard let data = try await group.next() else { throw AnkiHTTPError.transportFailure }
