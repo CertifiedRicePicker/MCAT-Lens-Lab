@@ -281,7 +281,9 @@ private struct AsyncRPCClient {
     ) async throws -> Payload {
         lastID += 1
         let id = lastID
+        try Task.checkCancellation()
         let raw = try await transport(try encodeRPCRequest(method, id: id, params: params))
+        try Task.checkCancellation()
         return try decodeRPCResponse(raw, id: id, method: method, as: Payload.self)
     }
 }

@@ -10,6 +10,8 @@ public enum AnkiLoopbackEndpoint {
 }
 
 public enum AnkiHTTPError: Error, Equatable, Sendable {
+    case invalidConfiguration
+    case invalidRPCRequest
     case disallowedMethod
     case transportFailure
     case timeout
@@ -20,18 +22,30 @@ public enum AnkiHTTPError: Error, Equatable, Sendable {
 }
 
 // Returns a transport bound to the loopback endpoint. Each call is one POST with no retries.
-// Redirects are rejected, the response body is capped at maxResponseBytes, and cancelling the
-// calling task cancels the underlying URLSession task.
+// `timeout` is an absolute deadline for the whole exchange. Redirects are declined, the response body is
+// capped at `maxResponseBytes`, and cancelling the calling task cancels the underlying URLSession task.
 public func ankiLoopbackTransport(
     apiKey: String? = nil,
     timeout: TimeInterval = 10,
-    maxResponseBytes: Int = 1 << 20,
-    makeSessionConfiguration: @escaping @Sendable () -> URLSessionConfiguration = { .ephemeral }
-) -> AnkiAsyncTransport {
-    { body in
-        guard let probe = try? JSONDecoder().decode(MethodProbe.self, from: body),
-              AnkiMethod(rawValue: probe.method) != nil
-        else { throw AnkiHTTPError.disallowedMethod }
+    maxResponseBytes: Int = 1 << 20
+) throws -> AnkiAsyncTransport {
+    try makeLoopbackTransport(
+        apiKey: apiKey, timeout: timeout, maxResponseBytes: maxResponseBytes,
+        makeConfiguration: hardenedLoopbackConfiguration)
+}
+
+// Internal seam: tests inject a URLProtocol fixture through makeConfiguration. Production callers cannot.
+func makeLoopbackTransport(
+    apiKey: String?,
+    timeout: TimeInterval,
+    maxResponseBytes: Int,
+    makeConfiguration: @escaping @Sendable () -> URLSessionConfiguration
+) throws -> AnkiAsyncTransport {
+    guard timeout.isFinite, timeout > 0, timeout <= 3600, maxResponseBytes > 0 else {
+        throw AnkiHTTPError.invalidConfiguration
+    }
+    return { body in
+        let envelope = try canonicalEnvelope(body)
 
         var request = URLRequest(url: AnkiLoopbackEndpoint.url, timeoutInterval: timeout)
         request.httpMethod = "POST"
@@ -39,16 +53,90 @@ public func ankiLoopbackTransport(
         if let apiKey, !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }
-        request.httpBody = body
+        request.httpBody = envelope
 
-        let configuration = makeSessionConfiguration()
-        configuration.urlCache = nil
-        return try await LoopbackExchange(maxResponseBytes: maxResponseBytes)
-            .perform(request, configuration: configuration)
+        let exchange = LoopbackExchange(maxResponseBytes: maxResponseBytes)
+        return try await withThrowingTaskGroup(of: Data.self) { group in
+            defer { group.cancelAll() }
+            group.addTask {
+                try await exchange.perform(request, makeConfiguration: makeConfiguration)
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                throw AnkiHTTPError.timeout
+            }
+            guard let data = try await group.next() else { throw AnkiHTTPError.transportFailure }
+            return data
+        }
     }
 }
 
-private struct MethodProbe: Decodable { let method: String }
+func hardenedLoopbackConfiguration() -> URLSessionConfiguration {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    configuration.urlCache = nil
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.urlCredentialStorage = nil
+    #if canImport(Darwin)
+    configuration.connectionProxyDictionary = [:]
+    #endif
+    return configuration
+}
+
+// The forwarded bytes are re-encoded from the validated value, never the caller's original bytes, so
+// duplicate keys or other parser-dependent input cannot change what is sent. Batches and non-object
+// envelopes are rejected, and so are numeric parameters, which the allowlisted methods never use.
+private func canonicalEnvelope(_ body: Data) throws -> Data {
+    guard let envelope = try? JSONDecoder().decode(CanonicalRPCRequest.self, from: body),
+          envelope.jsonrpc == "2.0"
+    else { throw AnkiHTTPError.invalidRPCRequest }
+    guard AnkiMethod(rawValue: envelope.method) != nil else { throw AnkiHTTPError.disallowedMethod }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    return try encoder.encode(envelope)
+}
+
+private struct CanonicalRPCRequest: Codable {
+    let jsonrpc: String
+    let id: Int
+    let method: String
+    let params: CanonicalJSON?
+}
+
+private indirect enum CanonicalJSON: Codable {
+    case null
+    case bool(Bool)
+    case string(String)
+    case array([CanonicalJSON])
+    case object([String: CanonicalJSON])
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([CanonicalJSON].self) {
+            self = .array(value)
+        } else {
+            self = .object(try container.decode([String: CanonicalJSON].self))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case .bool(let value): try container.encode(value)
+        case .string(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
+    }
+}
 
 // One exchange per call. The session is invalidated when the exchange finishes, so no session outlives its request.
 private final class LoopbackExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable {
@@ -66,8 +154,11 @@ private final class LoopbackExchange: NSObject, URLSessionDataDelegate, @uncheck
         super.init()
     }
 
-    func perform(_ request: URLRequest, configuration: URLSessionConfiguration) async throws -> Data {
-        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    func perform(
+        _ request: URLRequest,
+        makeConfiguration: @escaping @Sendable () -> URLSessionConfiguration
+    ) async throws -> Data {
+        let session = URLSession(configuration: makeConfiguration(), delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
