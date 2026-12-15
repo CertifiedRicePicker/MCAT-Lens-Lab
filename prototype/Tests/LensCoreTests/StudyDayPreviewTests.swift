@@ -1,0 +1,153 @@
+import Testing
+
+@testable import LensCore
+
+struct StudyDayPreviewTests {
+    @Test func capacityReductionPreservesProtectedWorkAndReportsShortfall() throws {
+        let days = [Day(index: 3, capacity: 100, reserved: 60)]
+        let commitments = [
+            StudyCommitment(id: "completed", day: 3, minutes: 10, kind: .completed),
+            StudyCommitment(id: "exam-review", day: 3, minutes: 10, kind: .locked),
+            StudyCommitment(id: "anki", day: 3, minutes: 15, kind: .review),
+            StudyCommitment(id: "cars", day: 3, minutes: 15, kind: .cars),
+            StudyCommitment(id: "practice", day: 3, minutes: 10, kind: .practice)
+        ]
+        let tasks = [Task(id: "chapter-remaining", minutes: 40, earliest: 3, deadline: 3, priority: 1)]
+        let accepted = try plan(days: days, tasks: tasks)
+        let change = StudyDayChange(day: 3, capacity: 75)
+
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments, change: change)
+
+        #expect(preview.original.allocations == [Allocation(task: "chapter-remaining", day: 3, minutes: 40)])
+        #expect(preview.original.unplaced.isEmpty)
+        #expect(preview.proposed.allocations == [Allocation(task: "chapter-remaining", day: 3, minutes: 15)])
+        #expect(preview.proposed.unplaced == [Remainder(task: "chapter-remaining", minutes: 25)])
+        #expect(preview.commitments == commitments.sorted { $0.id < $1.id })
+        #expect(preview.conflicts.isEmpty)
+        #expect(preview.inputWindow == 3...3)
+        #expect(preview.change == change)
+        #expect(preview.policyVersion == 1)
+        #expect(!preview.reasons.isEmpty)
+        #expect(!preview.limitations.isEmpty)
+
+        // Rejection discards the proposed value. The accepted plan still has its original placement.
+        #expect(accepted == preview.original)
+        #expect(accepted.allocations == [Allocation(task: "chapter-remaining", day: 3, minutes: 40)])
+    }
+
+    @Test func fullRestAndOverReservationKeepCommitmentsAndReportDatedConflicts() throws {
+        let days = [Day(index: 4, capacity: 100, reserved: 60), Day(index: 6, capacity: 25)]
+        let tasks = [Task(id: "flex", minutes: 45, earliest: 4, deadline: 6, priority: 1)]
+        let commitments = [StudyCommitment(id: "review", day: 4, minutes: 60, kind: .review)]
+        let accepted = try plan(days: days, tasks: tasks)
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments,
+            change: StudyDayChange(day: 4, capacity: 40, rest: true))
+
+        #expect(preview.conflicts == [
+            .protectedWorkOnRestDay(day: 4, minutes: 60),
+            .protectedWorkOverCapacity(day: 4, excessMinutes: 20)
+        ])
+        #expect(preview.commitments == commitments)
+        #expect(preview.proposed.allocations == [Allocation(task: "flex", day: 6, minutes: 25)])
+        #expect(preview.proposed.unplaced == [Remainder(task: "flex", minutes: 20)])
+    }
+
+    @Test func capacityEditsPreserveExistingFullRest() throws {
+        let days = [Day(index: 4, capacity: 100, rest: true)]
+        let tasks = [Task(id: "flex", minutes: 20, earliest: 4, deadline: 4, priority: 1)]
+        let accepted = try plan(days: days, tasks: tasks)
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: [],
+            change: StudyDayChange(day: 4, capacity: 75))
+
+        #expect(preview.proposed == accepted)
+        #expect(preview.conflicts.isEmpty)
+    }
+
+    @Test func previewKeepsEarlierAllocationsAndConservesEachTask() throws {
+        let days = [Day(index: 1, capacity: 25), Day(index: 3, capacity: 50), Day(index: 5, capacity: 30)]
+        let tasks = [
+            Task(id: "flex", minutes: 100, earliest: 1, deadline: 5, priority: 1),
+            Task(id: "atomic", minutes: 50, earliest: 3, deadline: 5, priority: 2, splittable: false)
+        ]
+        let baseline = try plan(days: days, tasks: tasks)
+        // A valid snapshot can list a later allocation before an earlier one for the same task.
+        let accepted = Plan(allocations: baseline.allocations.reversed(),
+                            unplaced: baseline.unplaced, warnings: baseline.warnings)
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: [],
+            change: StudyDayChange(day: 3, capacity: 35))
+
+        #expect(preview.original == accepted)
+        #expect(preview.inputWindow == 1...5)
+        #expect(preview.proposed.allocations == [
+            Allocation(task: "flex", day: 1, minutes: 25),
+            Allocation(task: "flex", day: 3, minutes: 35),
+            Allocation(task: "flex", day: 5, minutes: 30)
+        ])
+        #expect(preview.proposed.unplaced == [
+            Remainder(task: "atomic", minutes: 50), Remainder(task: "flex", minutes: 10)
+        ])
+        #expect(preview.proposed.warnings.contains { $0.contains("does not prove infeasibility") })
+    }
+
+    @Test func replayIsIdenticalWithPermutedInputs() throws {
+        let days = [Day(index: 2, capacity: 70, reserved: 40), Day(index: 5, capacity: 40)]
+        let tasks = [
+            Task(id: "a", minutes: 40, earliest: 2, deadline: 5, priority: 1),
+            Task(id: "b", minutes: 30, earliest: 2, deadline: 5, priority: 1)
+        ]
+        let commitments = [
+            StudyCommitment(id: "review", day: 2, minutes: 20, kind: .review),
+            StudyCommitment(id: "cars", day: 2, minutes: 20, kind: .cars)
+        ]
+        let accepted = try plan(days: days, tasks: tasks)
+        let change = StudyDayChange(day: 2, capacity: 30)
+        let first = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments, change: change)
+        let replay = try previewStudyDayChange(
+            days: days.reversed(), tasks: tasks.reversed(), accepted: accepted,
+            commitments: commitments.reversed(), change: change)
+
+        #expect(replay == first)
+        #expect(replay.conflicts == [.protectedWorkOverCapacity(day: 2, excessMinutes: 10)])
+    }
+
+    @Test func rejectsDuplicateAndUnreconciledCommitments() throws {
+        let days = [Day(index: 1, capacity: 60, reserved: 20)]
+        let tasks = [Task(id: "flex", minutes: 30, earliest: 1, deadline: 1, priority: 1)]
+        let accepted = try plan(days: days, tasks: tasks)
+        let change = StudyDayChange(day: 1, capacity: 50)
+        let review = StudyCommitment(id: "review", day: 1, minutes: 10, kind: .review)
+        let overlapsTask = StudyCommitment(id: "flex", day: 1, minutes: 20, kind: .locked)
+        let overflow = StudyCommitment(id: "practice", day: 1, minutes: Int.max, kind: .practice)
+        let unknownDay = StudyCommitment(id: "review", day: 2, minutes: 20, kind: .review)
+
+        for invalid in [[review, review], [review], [overlapsTask], [review, overflow], [unknownDay]] {
+            #expect(throws: PlanError.invalidInput) {
+                try previewStudyDayChange(
+                    days: days, tasks: tasks, accepted: accepted, commitments: invalid, change: change)
+            }
+        }
+    }
+
+    @Test func rejectsInvalidChangesAndInconsistentAcceptedWork() throws {
+        let days = [Day(index: 1, capacity: 30)]
+        let tasks = [Task(id: "flex", minutes: 40, earliest: 1, deadline: 1, priority: 1)]
+        let accepted = try plan(days: days, tasks: tasks)
+        for invalid in [StudyDayChange(day: 1, capacity: -1), StudyDayChange(day: 2, capacity: 40)] {
+            #expect(throws: PlanError.invalidInput) {
+                try previewStudyDayChange(
+                    days: days, tasks: tasks, accepted: accepted, commitments: [], change: invalid)
+            }
+        }
+        let inconsistent = Plan(allocations: accepted.allocations, unplaced: [], warnings: [])
+        #expect(throws: PlanError.invalidInput) {
+            try previewStudyDayChange(
+                days: days, tasks: tasks, accepted: inconsistent, commitments: [],
+                change: StudyDayChange(day: 1, capacity: 20))
+        }
+    }
+}

@@ -1,0 +1,112 @@
+import Foundation
+
+// Pure reference logic. No IO, timers, AI, or external dependencies.
+public struct Counts: Equatable, Sendable {
+    public let correct: Int
+    public let total: Int
+    public init?(_ correct: Int, _ total: Int) {
+        guard total >= 0, correct >= 0, correct <= total else { return nil }
+        self.correct = correct; self.total = total
+    }
+    public var rate: Double? { total == 0 ? nil : Double(correct) / Double(total) }
+    public func combined(with other: Counts) -> Counts? {
+        let (c, co) = correct.addingReportingOverflow(other.correct)
+        let (n, no) = total.addingReportingOverflow(other.total)
+        return co || no ? nil : Counts(c, n)
+    }
+    // Appropriate only for approximately independent, comparable trials.
+    public var wilson95: ClosedRange<Double>? {
+        guard let p = rate else { return nil }
+        let n = Double(total), z = 1.95996398454, zz = z*z
+        let d = 1+zz/n, mid = (p+zz/(2*n))/d
+        let half = z * sqrt(p*(1-p)/n+zz/(4*n*n))/d
+        return max(0,min(1,mid-half))...max(0,min(1,mid+half))
+    }
+}
+public func percentagePointChange(previous: Counts, current: Counts) -> Double? {
+    guard let a = previous.rate, let b = current.rate else { return nil }; return 100*(b-a)
+}
+public func relativeChange(previous: Double, current: Double) -> Double? {
+    guard previous.isFinite, current.isFinite, previous > 0, current >= 0 else { return nil }; return 100*(current/previous-1)
+}
+public func nextDurationEstimate(previous: Double, observed: Double, alpha: Double = 0.25) -> Double? {
+    guard previous.isFinite, observed.isFinite, alpha.isFinite, previous > 0, observed > 0, (0...1).contains(alpha) else { return nil }; return previous*(1-alpha)+observed*alpha
+}
+public struct Exam: Sendable {
+    public let id: String; public let day: Int; public let sections: [Int]
+    public let official: Bool; public let firstAttempt: Bool; public let standardConditions: Bool
+    public init(id: String, day: Int, sections: [Int], official: Bool, firstAttempt: Bool, standardConditions: Bool) {
+        self.id=id; self.day=day; self.sections=sections; self.official=official; self.firstAttempt=firstAttempt; self.standardConditions=standardConditions
+    }
+    public var total: Int? { sections.count == 4 && sections.allSatisfy({(118...132).contains($0)}) ? sections.reduce(0,+) : nil }
+}
+public struct Benchmark: Equatable, Sendable {
+    public let median: Double; public let observedRange: ClosedRange<Int>; public let count: Int
+}
+// Descriptive benchmark only, NEVER a test-day prediction interval.
+public func benchmark(_ exams: [Exam], asOf: Int, maxAge: Int = 42) -> Benchmark? {
+    guard asOf >= 0, maxAge >= 0 else { return nil }
+    let eligible = exams.filter { $0.day >= 0 && $0.day <= asOf && asOf-$0.day <= maxAge && !$0.id.isEmpty && $0.total != nil && $0.official && $0.firstAttempt && $0.standardConditions }.sorted { ($0.day,$0.id) > ($1.day,$1.id) }
+    var seen = Set<String>(), scores = [Int]()
+    for e in eligible where seen.insert(e.id).inserted { if let score = e.total { scores.append(score) }; if scores.count == 3 { break } }
+    guard scores.count >= 2 else { return nil }
+    scores.sort(); let n = scores.count
+    let center = n % 2 == 1 ? Double(scores[n/2]) : (Double(scores[n/2-1])+Double(scores[n/2]))/2
+    return Benchmark(median:center, observedRange:scores[0]...scores[n-1], count:n)
+}
+public enum Intervention: String, Sendable { case gatherEvidence, investigateFoundation, applicationPractice, recallSupport, maintenance, investigateMixedEvidence }
+// Example policy, NOT validated MCAT cutoffs. Feed comparable counts, not mixed providers.
+public func intervention(recall: Counts, practice: Counts, minimumRecall: Int = 30, minimumPractice: Int = 20, recallTarget: Double = 0.85, practiceTarget: Double = 0.70) -> Intervention {
+    guard minimumRecall > 0, minimumPractice > 0, (0...1).contains(recallTarget), (0...1).contains(practiceTarget), recall.total >= minimumRecall, practice.total >= minimumPractice, let r=recall.wilson95, let p=practice.wilson95 else { return .gatherEvidence }
+    let rWeak = r.upperBound < recallTarget, pWeak = p.upperBound < practiceTarget
+    let rStrong = r.lowerBound >= recallTarget, pStrong = p.lowerBound >= practiceTarget
+    if rWeak && pWeak { return .investigateFoundation }
+    if rStrong && pWeak { return .applicationPractice }
+    if rWeak && pStrong { return .recallSupport }
+    if rStrong && pStrong { return .maintenance }
+    return .investigateMixedEvidence
+}
+public struct Day: Codable, Equatable, Sendable {
+    public let index: Int; public let capacity: Int; public let reserved: Int; public let rest: Bool
+    public init(index: Int, capacity: Int, reserved: Int = 0, rest: Bool = false) { self.index=index; self.capacity=capacity; self.reserved=reserved; self.rest=rest }
+}
+public struct Task: Codable, Equatable, Sendable {
+    public let id: String; public let minutes: Int; public let earliest: Int; public let deadline: Int; public let priority: Int; public let splittable: Bool
+    public init(id: String, minutes: Int, earliest: Int, deadline: Int, priority: Int, splittable: Bool = true) { self.id=id; self.minutes=minutes; self.earliest=earliest; self.deadline=deadline; self.priority=priority; self.splittable=splittable }
+}
+public struct Allocation: Codable, Equatable, Sendable { public let task: String; public let day: Int; public let minutes: Int }
+public struct Remainder: Codable, Equatable, Sendable { public let task: String; public let minutes: Int }
+public struct Plan: Codable, Equatable, Sendable { public let allocations: [Allocation]; public let unplaced: [Remainder]; public let warnings: [String] }
+public enum PlanError: Error { case invalidInput }
+// Deadline-aware greedy BASELINE, not a complete constraint solver. Reserve protected work first.
+// Input tasks are outstanding work only; pin completed/current commitments outside the solver.
+public func plan(days: [Day], tasks: [Task]) throws -> Plan {
+    guard Set(days.map(\.index)).count == days.count, Set(tasks.map(\.id)).count == tasks.count,
+          days.allSatisfy({$0.index >= 0 && $0.capacity >= 0 && $0.reserved >= 0}),
+          tasks.allSatisfy({ !$0.id.isEmpty && $0.minutes > 0 && $0.earliest >= 0 && $0.deadline >= $0.earliest }) else { throw PlanError.invalidInput }
+    let sortedDays = days.sorted {$0.index < $1.index}
+    var capacity = [Int:Int](), warnings = [String](), allocations = [Allocation](), unplaced = [Remainder]()
+    for d in sortedDays {
+        if d.rest && d.reserved > 0 { warnings.append("Day \(d.index): protected rest conflicts with reserved work; review manually.") }
+        if d.reserved > d.capacity { warnings.append("Day \(d.index): reserved work exceeds capacity by \(d.reserved-d.capacity) minutes.") }
+        capacity[d.index] = d.rest ? 0 : max(0,d.capacity-d.reserved)
+    }
+    let ordered = tasks.sorted { a,b in
+        if a.deadline != b.deadline { return a.deadline < b.deadline }
+        if a.priority != b.priority { return a.priority > b.priority }
+        if a.splittable != b.splittable { return !a.splittable }
+        return a.id < b.id
+    }
+    for task in ordered {
+        var remaining = task.minutes
+        for d in sortedDays where d.index >= task.earliest && d.index <= task.deadline && remaining > 0 {
+            let free = capacity[d.index, default: 0]
+            if !task.splittable && free < remaining { continue }
+            let used = min(remaining,free)
+            if used > 0 { allocations.append(Allocation(task:task.id,day:d.index,minutes:used)); capacity[d.index]=free-used; remaining -= used }
+        }
+        if remaining > 0 { unplaced.append(Remainder(task:task.id,minutes:remaining)) }
+    }
+    if !unplaced.isEmpty { warnings.append("Greedy baseline left work unplaced. Review constraints, reorder tasks or use a solver; this does not prove infeasibility.") }
+    return Plan(allocations:allocations,unplaced:unplaced,warnings:warnings)
+}

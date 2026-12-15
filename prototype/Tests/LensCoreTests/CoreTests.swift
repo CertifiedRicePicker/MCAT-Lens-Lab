@@ -1,0 +1,236 @@
+import Testing
+
+@testable import LensCore
+
+struct CoreTests {
+  @Test func testCountsAndWeightedTotals() {
+    #expect(Counts(5, 4) == nil)
+    #expect(Counts(-1, 0) == nil)
+    #expect(Counts(0, 0)?.rate == nil)
+    #expect(Counts(1, 1)!.combined(with: Counts(0, 9)!)?.rate == 0.1)
+    #expect(Counts(Int.max, Int.max)!.combined(with: Counts(1, 1)!) == nil)
+  }
+  @Test func testIntervals() {
+    let a = Counts(8, 10)!.wilson95!
+    let b = Counts(80, 100)!.wilson95!
+    #expect(b.upperBound - b.lowerBound < a.upperBound - a.lowerBound)
+    #expect(Counts(0, 0)!.wilson95 == nil)
+    #expect(abs(Counts(0, 10)!.wilson95!.lowerBound - 0) <= 1e-9)
+    #expect(abs(Counts(10, 10)!.wilson95!.upperBound - 1) <= 1e-9)
+  }
+  @Test func testDelta() {
+    #expect(
+      abs(percentagePointChange(previous: Counts(70, 100)!, current: Counts(80, 100)!)! - 10)
+        <= 1e-9)
+    #expect(relativeChange(previous: 0, current: 10) == nil)
+    #expect(abs(nextDurationEstimate(previous: 60, observed: 100)! - 70) <= 1e-9)
+    #expect(nextDurationEstimate(previous: 60, observed: 0) == nil)
+  }
+  @Test func testInterventions() {
+    #expect(
+      intervention(recall: Counts(470, 500)!, practice: Counts(26, 50)!) == .applicationPractice)
+    #expect(intervention(recall: Counts(2, 2)!, practice: Counts(0, 1)!) == .gatherEvidence)
+    #expect(
+      intervention(recall: Counts(100, 200)!, practice: Counts(20, 100)!) == .investigateFoundation)
+    #expect(intervention(recall: Counts(195, 200)!, practice: Counts(95, 100)!) == .maintenance)
+  }
+  @Test func testBenchmarkExclusions() {
+    let e = [
+      Exam(
+        id: "one", day: 5, sections: [129, 129, 129, 129], official: true, firstAttempt: true,
+        standardConditions: true),
+      Exam(
+        id: "two", day: 6, sections: [130, 130, 130, 130], official: true, firstAttempt: true,
+        standardConditions: true),
+      Exam(
+        id: "repeat", day: 7, sections: [132, 132, 132, 132], official: true, firstAttempt: false,
+        standardConditions: true),
+      Exam(
+        id: "third", day: 8, sections: [132, 132, 132, 132], official: false, firstAttempt: true,
+        standardConditions: true),
+    ]
+    #expect(benchmark(e, asOf: 10) == Benchmark(median: 518, observedRange: 516...520, count: 2))
+    #expect(benchmark(e, asOf: 100) == nil)
+    #expect(benchmark([e[0], e[0]], asOf: 10) == nil)
+    #expect(
+      Exam(
+        id: "bad", day: 1, sections: [118, 133, 118, 118], official: true, firstAttempt: true,
+        standardConditions: true
+      ).total == nil)
+  }
+  @Test func testRestAndReservedCapacity() throws {
+    let result = try plan(
+      days: [
+        Day(index: 0, capacity: 120, reserved: 60), Day(index: 1, capacity: 120, rest: true),
+        Day(index: 2, capacity: 120, reserved: 60),
+      ], tasks: [Task(id: "A", minutes: 120, earliest: 0, deadline: 2, priority: 1)])
+    #expect(
+      result.allocations == [
+        Allocation(task: "A", day: 0, minutes: 60), Allocation(task: "A", day: 2, minutes: 60),
+      ])
+    #expect(result.unplaced.isEmpty)
+  }
+  @Test func testAtomicDeadlineAndOverflow() throws {
+    let result = try plan(
+      days: [Day(index: 0, capacity: 90), Day(index: 1, capacity: 90)],
+      tasks: [
+        Task(id: "exam", minutes: 120, earliest: 0, deadline: 1, priority: 2, splittable: false),
+        Task(id: "past", minutes: 100, earliest: 0, deadline: 0, priority: 1),
+      ])
+    #expect(result.unplaced.map(\.minutes).sorted() == [10, 120])
+    #expect(!result.warnings.isEmpty)
+  }
+  @Test func testInvalidAndConflict() throws {
+    #expect(throws: (any Error).self) { try plan(days: [Day(index: 1, capacity: -1)], tasks: []) }
+    #expect(throws: (any Error).self) {
+      try plan(days: [Day(index: 1, capacity: 10), Day(index: 1, capacity: 20)], tasks: [])
+    }
+    #expect(
+      try plan(days: [Day(index: 0, capacity: 10, reserved: 20, rest: true)], tasks: []).warnings
+        .count == 2)
+  }
+  @Test func test120DayCapacityAndConservation() throws {
+    let days = (0..<120).map {
+      Day(index: $0, capacity: 420, reserved: $0 % 7 == 6 ? 0 : 150, rest: $0 % 7 == 6)
+    }
+    let tasks = (0..<250).map {
+      Task(
+        id: "T\($0)", minutes: 45 + $0 % 90, earliest: $0 % 30, deadline: 45 + $0 % 75,
+        priority: $0 % 5)
+    }
+    let p = try plan(days: days, tasks: tasks)
+    let allocated = p.allocations.map(\.minutes).reduce(0, +)
+    let unplaced = p.unplaced.map(\.minutes).reduce(0, +)
+    let requested = tasks.map(\.minutes).reduce(0, +)
+    #expect(allocated + unplaced == requested)
+    for d in days {
+      let sum = p.allocations.filter { $0.day == d.index }.map(\.minutes).reduce(0, +)
+      let available = d.rest ? 0 : d.capacity - d.reserved
+      #expect(sum <= available)
+    }
+    for a in p.allocations {
+      let t = tasks.first { $0.id == a.task }!
+      #expect((t.earliest...t.deadline).contains(a.day))
+    }
+  }
+
+  private func isLegalPlacement(
+    _ allocations: [Allocation], days: [Day], tasks: [Task], unplaced: [Remainder] = []
+  ) -> Bool {
+    let dayByIndex = Dictionary(uniqueKeysWithValues: days.map { ($0.index, $0) })
+    let taskByID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+
+    for allocation in allocations {
+      guard allocation.minutes > 0,
+        let day = dayByIndex[allocation.day],
+        let task = taskByID[allocation.task],
+        (task.earliest...task.deadline).contains(allocation.day),
+        !day.rest
+      else { return false }
+    }
+
+    guard Set(unplaced.map(\.task)).count == unplaced.count,
+      unplaced.allSatisfy({ $0.minutes > 0 && taskByID[$0.task] != nil })
+    else { return false }
+
+    for day in days {
+      let available = day.rest ? 0 : max(0, day.capacity - day.reserved)
+      let used = allocations.filter { $0.day == day.index }.map(\.minutes).reduce(0, +)
+      if used > available { return false }
+    }
+
+    for task in tasks {
+      let taskAllocations = allocations.filter { $0.task == task.id }
+      let placed = taskAllocations.map(\.minutes).reduce(0, +)
+      let remaining = unplaced.first { $0.task == task.id }?.minutes ?? 0
+      if placed + remaining != task.minutes { return false }
+      if !task.splittable && (taskAllocations.count > 1 || (placed > 0 && remaining > 0)) {
+        return false
+      }
+    }
+
+    return true
+  }
+
+  @Test func testProtectedReservationsRestNonadjacentAndDeterminism() throws {
+    // Remaining-only tasks; protected commitments (e.g., Anki 25 + CARS 20 + review 15 = 60)
+    // are modeled via daily reserved capacity rather than injected as completed work.
+    let days = [
+      Day(index: 2, capacity: 100, reserved: 60),
+      Day(index: 5, capacity: 100, reserved: 0, rest: true),
+      Day(index: 9, capacity: 100, reserved: 60),
+      Day(index: 12, capacity: 80, reserved: 30),
+    ]
+    let tasks = [
+      Task(id: "bio-passage", minutes: 55, earliest: 2, deadline: 9, priority: 1),
+      Task(id: "chem-drill", minutes: 60, earliest: 2, deadline: 12, priority: 2),
+    ]
+
+    let result = try plan(days: days, tasks: tasks)
+    #expect(result.unplaced.isEmpty)
+    #expect(result.warnings.isEmpty)
+
+    #expect(isLegalPlacement(result.allocations, days: days, tasks: tasks))
+
+    // Deterministic output regardless of input array order.
+    let permuted = try plan(
+      days: [days[3], days[1], days[0], days[2]],
+      tasks: [tasks[1], tasks[0]])
+    #expect(permuted.allocations == result.allocations)
+    #expect(permuted.unplaced == result.unplaced)
+    #expect(permuted.warnings == result.warnings)
+  }
+
+  @Test func testProtectedShortfallAndRestReservationWarnings() throws {
+    let days = [
+      Day(index: 0, capacity: 45, reserved: 70),
+      Day(index: 1, capacity: 90, reserved: 30, rest: true),
+      Day(index: 2, capacity: 60, reserved: 20),
+    ]
+    let tasks = [
+      Task(id: "psych-review", minutes: 75, earliest: 0, deadline: 2, priority: 1)
+    ]
+
+    let result = try plan(days: days, tasks: tasks)
+
+    #expect(result.unplaced == [Remainder(task: "psych-review", minutes: 35)])
+    #expect(
+      isLegalPlacement(result.allocations, days: days, tasks: tasks, unplaced: result.unplaced))
+
+    let warnings = result.warnings.map { $0.lowercased() }
+    #expect(warnings.contains { $0.contains("day 0") && $0.contains("exceeds") && $0.contains("25") })
+    #expect(
+      warnings.contains {
+        $0.contains("day 1") && $0.contains("rest") && $0.contains("reserved")
+      })
+    #expect(warnings.contains { $0.contains("unplaced") })
+  }
+
+  @Test func testGreedyUnplacedDoesNotClaimInfeasibilityWhenWitnessExists() throws {
+    let days = [Day(index: 0, capacity: 60), Day(index: 1, capacity: 40)]
+    let tasks = [
+      Task(id: "flex", minutes: 40, earliest: 0, deadline: 1, priority: 2, splittable: true),
+      Task(id: "atomic", minutes: 60, earliest: 0, deadline: 1, priority: 1, splittable: false),
+    ]
+
+    // Independently verify that a complete legal placement exists.
+    let witness = [
+      Allocation(task: "atomic", day: 0, minutes: 60),
+      Allocation(task: "flex", day: 1, minutes: 40),
+    ]
+    #expect(isLegalPlacement(witness, days: days, tasks: tasks))
+
+    let result = try plan(days: days, tasks: tasks)
+
+    #expect(
+      isLegalPlacement(result.allocations, days: days, tasks: tasks, unplaced: result.unplaced))
+
+    let infeasibilityWarnings = result.warnings.map { $0.lowercased() }.filter {
+      $0.contains("infeasib") || $0.contains("impossib")
+    }
+    if !result.unplaced.isEmpty {
+      #expect(infeasibilityWarnings.contains { $0.contains("unplaced") })
+    }
+    #expect(infeasibilityWarnings.allSatisfy { $0.contains("does not prove infeasibility") })
+  }
+}
