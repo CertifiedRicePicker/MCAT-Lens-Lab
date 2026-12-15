@@ -82,6 +82,7 @@ public struct Plan: Codable, Equatable, Sendable { public let allocations: [Allo
 public enum PlanError: Error { case invalidInput }
 // Deadline-aware greedy BASELINE, not a complete constraint solver. Reserve protected work first.
 // Input tasks are outstanding work only; pin completed/current commitments outside the solver.
+// An empty day list is valid: nothing can be placed, so every task is reported as unplaced.
 public func plan(days: [Day], tasks: [Task]) throws -> Plan {
     guard Set(days.map(\.index)).count == days.count, Set(tasks.map(\.id)).count == tasks.count,
           days.allSatisfy({$0.index >= 0 && $0.capacity >= 0 && $0.reserved >= 0}),

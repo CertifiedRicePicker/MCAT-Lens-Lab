@@ -52,10 +52,14 @@ public struct StudyDayPreview: Equatable, Sendable {
 }
 
 /// Check a stored or proposed placement without running the allocator.
+///
+/// Accepts the same inputs as `plan(days:tasks:)`, including an empty day list: with no days
+/// nothing can be placed, so a valid snapshot has no allocations, no reconcilable commitments
+/// and every task fully unplaced.
 public func validateStudyPlan(
     days: [Day], tasks: [Task], accepted: Plan, commitments: [StudyCommitment]
 ) throws {
-    guard !days.isEmpty, Set(days.map(\.index)).count == days.count,
+    guard Set(days.map(\.index)).count == days.count,
           Set(tasks.map(\.id)).count == tasks.count,
           days.allSatisfy({ $0.index >= 0 && $0.capacity >= 0 && $0.reserved >= 0 }),
           tasks.allSatisfy({ !$0.id.isEmpty && $0.minutes > 0 && $0.earliest >= 0 && $0.deadline >= $0.earliest })

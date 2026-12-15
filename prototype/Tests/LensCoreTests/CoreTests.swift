@@ -100,6 +100,15 @@ struct CoreTests {
     #expect(result.unplaced.map(\.minutes).sorted() == [10, 120])
     #expect(!result.warnings.isEmpty)
   }
+  @Test func testEmptyDaysConserveTasks() throws {
+    #expect(try plan(days: [], tasks: []) == Plan(allocations: [], unplaced: [], warnings: []))
+    let tasks = [Task(id: "solo", minutes: 45, earliest: 0, deadline: 3, priority: 1)]
+    let result = try plan(days: [], tasks: tasks)
+    #expect(result.allocations.isEmpty)
+    #expect(result.unplaced == [Remainder(task: "solo", minutes: 45)])
+    #expect(!result.warnings.isEmpty)
+  }
+
   @Test func testInvalidAndConflict() throws {
     #expect(throws: (any Error).self) { try plan(days: [Day(index: 1, capacity: -1)], tasks: []) }
     #expect(throws: (any Error).self) {
