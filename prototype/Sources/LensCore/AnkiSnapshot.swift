@@ -78,6 +78,7 @@ public func assembleAnkiSnapshot(
     var rpc = RPCClient(transport: transport)
 
     let describe = try rpc.call(.apiDescribe, params: NoParams(), as: DescribeWire.self)
+    guard !describe.ankiVersion.isEmpty else { throw AnkiSnapshotError.malformedResponse(.apiDescribe) }
     guard describe.apiMajor == 1 else { throw AnkiSnapshotError.unsupportedAPIVersion(describe.apiMajor) }
     for required in [AnkiMethod.apiDescribe, .collectionGet, .decksList, .decksGetCounts] {
         guard describe.methods.contains(where: { $0.name == required.rawValue && $0.available }) else {
@@ -95,6 +96,7 @@ public func assembleAnkiSnapshot(
     guard matches.count <= 1 else { throw AnkiSnapshotError.duplicateDeck(id: requested.rawValue) }
     guard let deck = matches.first else { throw AnkiSnapshotError.missingDeck(id: requested.rawValue) }
     guard deck.kind == "normal" else { throw AnkiSnapshotError.nonNormalDeck(id: requested.rawValue) }
+    guard !deck.name.isEmpty else { throw AnkiSnapshotError.malformedResponse(.decksList) }
 
     let wire = try rpc.call(
         .decksGetCounts,
@@ -130,15 +132,42 @@ private struct RPCRequest<Params: Encodable>: Encodable {
     let params: Params
 }
 
+// Exactly one of `result` or `error` must be present as a non-null value; absent and explicit null are both rejected.
 private struct RPCResponse<Payload: Decodable>: Decodable {
     struct Failure: Decodable {
         let code: Int
         let message: String
     }
+    enum Keys: String, CodingKey { case jsonrpc, id, result, error }
+
     let jsonrpc: String
     let id: Int?
-    let result: Payload?
-    let error: Failure?
+    let payload: Payload?
+    let failure: Failure?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Keys.self)
+        jsonrpc = try container.decode(String.self, forKey: .jsonrpc)
+        id = try container.decodeIfPresent(Int.self, forKey: .id)
+        let hasResult = container.contains(.result)
+        guard hasResult != container.contains(.error) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "exactly one of result or error is required"))
+        }
+        var mutable = container
+        if hasResult {
+            guard try !mutable.decodeNil(forKey: .result) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "result is null"))
+            }
+            payload = try container.decode(Payload.self, forKey: .result)
+            failure = nil
+        } else {
+            guard try !mutable.decodeNil(forKey: .error) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "error is null"))
+            }
+            failure = try container.decode(Failure.self, forKey: .error)
+            payload = nil
+        }
+    }
 }
 
 private struct RPCClient {
@@ -162,11 +191,11 @@ private struct RPCClient {
         guard response.id == id else {
             throw AnkiSnapshotError.responseIDMismatch(expected: id, actual: response.id)
         }
-        switch (response.result, response.error) {
-        case let (payload?, nil): return payload
-        case let (nil, failure?): throw AnkiSnapshotError.apiError(code: failure.code, message: failure.message)
-        default: throw AnkiSnapshotError.malformedResponse(method)
+        if let failure = response.failure {
+            throw AnkiSnapshotError.apiError(code: failure.code, message: failure.message)
         }
+        guard let payload = response.payload else { throw AnkiSnapshotError.malformedResponse(method) }
+        return payload
     }
 }
 
@@ -191,8 +220,11 @@ private struct DeckCountsParams: Encodable {
     let session: String
 }
 
-// Accepts any JSON object; the upstream schema and limits are not interpreted here.
-private struct OpaqueObject: Decodable {}
+// Accepts any JSON object, with any nested values; its contents are not interpreted.
+private struct OpaqueObject: Decodable {
+    private struct AnyValue: Decodable { init(from decoder: Decoder) throws {} }
+    init(from decoder: Decoder) throws { _ = try [String: AnyValue](from: decoder) }
+}
 
 private struct DescribeWire: Decodable {
     struct Method: Decodable {

@@ -81,6 +81,12 @@ struct AnkiSnapshotTests {
         #"{"apiMajor":1,"ankiVersion":"25.02.7","schema":{},"methods":[\#(methods)],"limits":{}}"#
     }
 
+    private func describeWith(
+        schema: String = "{}", limits: String = "{}", ankiVersion: String = "25.02.7"
+    ) -> String {
+        #"{"apiMajor":1,"ankiVersion":"\#(ankiVersion)","schema":\#(schema),"methods":[\#(allMethodsAvailable)],"limits":\#(limits)}"#
+    }
+
     private let allMethodsAvailable = #"{"name":"api.describe","available":true},{"name":"collection.get","available":true},{"name":"decks.list","available":true},{"name":"decks.getCounts","available":true}"#
 
     @Test func validSnapshotKeepsIdentityCountsAndFreshness() throws {
@@ -307,6 +313,65 @@ struct AnkiSnapshotTests {
         #expect(throws: FakeError.self) {
             try assembleAnkiSnapshot(deckID: "1001", retrievedAt: t0, transport: transport)
         }
+    }
+
+    @Test func opaqueSchemaAndLimitsMustBeJSONObjects() {
+        for value in ["[]", "1", "true", "\"x\"", "null"] {
+            let schema = fake(describe: describeWith(schema: value))
+            #expect(thrownError { try assemble(schema) } == .malformedResponse(.apiDescribe), "schema \(value)")
+            let limits = fake(describe: describeWith(limits: value))
+            #expect(thrownError { try assemble(limits) } == .malformedResponse(.apiDescribe), "limits \(value)")
+        }
+    }
+
+    @Test func opaqueObjectsAcceptAnyNestedContent() throws {
+        let f = fake(describe: describeWith(schema: #"{"nested":[1,{"x":null}],"flag":true}"#, limits: #"{}"#))
+        #expect(try assemble(f).deckName == "Biochemistry")
+    }
+
+    @Test func explicitNullResultIsMalformed() {
+        let f = fake()
+        f.override = { method, id in method == .decksList ? #"{"jsonrpc":"2.0","id":\#(id),"result":null}"# : nil }
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.decksList))
+    }
+
+    @Test func explicitNullErrorWithResultIsMalformed() {
+        let f = fake()
+        f.override = { method, id in
+            method == .decksList ? #"{"jsonrpc":"2.0","id":\#(id),"result":\#(self.decksOK),"error":null}"# : nil
+        }
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.decksList))
+    }
+
+    @Test func explicitNullErrorWithoutResultIsMalformed() {
+        let f = fake()
+        f.override = { method, id in method == .decksList ? #"{"jsonrpc":"2.0","id":\#(id),"error":null}"# : nil }
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.decksList))
+    }
+
+    @Test func nullResultWithErrorObjectIsMalformed() {
+        let f = fake()
+        f.override = { method, id in
+            method == .decksList
+                ? #"{"jsonrpc":"2.0","id":\#(id),"result":null,"error":{"code":-32000,"message":"x"}}"#
+                : nil
+        }
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.decksList))
+    }
+
+    @Test func selectedDeckWithEmptyNameIsMalformed() {
+        let f = fake(decks: #"[{"id":"1001","name":"","kind":"normal"}]"#)
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.decksList))
+    }
+
+    @Test func emptyNameOfUnselectedDeckIsNotConsumed() throws {
+        let f = fake(decks: #"[{"id":"1001","name":"Biochemistry","kind":"normal"},{"id":"1002","name":"","kind":"normal"}]"#)
+        #expect(try assemble(f).deckName == "Biochemistry")
+    }
+
+    @Test func emptyAnkiVersionIsMalformed() {
+        let f = fake(describe: describeWith(ankiVersion: ""))
+        #expect(thrownError { try assemble(f) } == .malformedResponse(.apiDescribe))
     }
 
     @Test func onlyCandidateMethodsAreRepresentable() {
