@@ -15,6 +15,9 @@ public enum AnkiMethod: String, CaseIterable, Sendable {
 // Receives one serialized JSON-RPC request and returns one raw response body.
 public typealias AnkiTransport = @Sendable (Data) throws -> Data
 
+// Asynchronous counterpart for I/O-backed transports. Synchronous synthetic transports also satisfy this type.
+public typealias AnkiAsyncTransport = @Sendable (Data) async throws -> Data
+
 // A positive decimal string representing a signed 64-bit integer, in canonical form (no sign, no leading zeros).
 public struct AnkiEntityID: Equatable, Hashable, Sendable {
     public let rawValue: String
@@ -74,10 +77,63 @@ public func assembleAnkiSnapshot(
     retrievedAt: Date,
     transport: @escaping AnkiTransport
 ) throws -> AnkiSnapshot {
-    guard let requested = AnkiEntityID(deckID) else { throw AnkiSnapshotError.invalidDeckID }
+    let requested = try requestedDeckID(deckID)
     var rpc = RPCClient(transport: transport)
 
     let describe = try rpc.call(.apiDescribe, params: NoParams(), as: DescribeWire.self)
+    try validateDescribe(describe)
+
+    let initial = try identity(try rpc.call(.collectionGet, params: SessionParams(session: nil), as: CollectionWire.self))
+    let decks = try rpc.call(.decksList, params: SessionParams(session: initial.session), as: [DeckWire].self)
+    let deck = try selectDeck(decks, requested: requested)
+
+    let counts = try rpc.call(
+        .decksGetCounts,
+        params: DeckCountsParams(deck: DeckSelector(id: requested.rawValue), session: initial.session),
+        as: CountsWire.self
+    )
+    try checkReturnedDeck(counts, requested: requested)
+
+    let final = try identity(try rpc.call(.collectionGet, params: SessionParams(session: initial.session), as: CollectionWire.self))
+    return try finishSnapshot(
+        requested: requested, deck: deck, counts: counts, initial: initial, final: final, retrievedAt: retrievedAt)
+}
+
+// Same sequence and validation as assembleAnkiSnapshot, driven by an asynchronous transport.
+// The caller's task owns cancellation: a cancelled task stops before the next request.
+public func assembleAnkiSnapshotAsync(
+    deckID: String,
+    retrievedAt: Date,
+    transport: @escaping AnkiAsyncTransport
+) async throws -> AnkiSnapshot {
+    let requested = try requestedDeckID(deckID)
+    var rpc = AsyncRPCClient(transport: transport)
+
+    let describe = try await rpc.call(.apiDescribe, params: NoParams(), as: DescribeWire.self)
+    try validateDescribe(describe)
+
+    let initial = try identity(try await rpc.call(.collectionGet, params: SessionParams(session: nil), as: CollectionWire.self))
+    let decks = try await rpc.call(.decksList, params: SessionParams(session: initial.session), as: [DeckWire].self)
+    let deck = try selectDeck(decks, requested: requested)
+
+    let counts = try await rpc.call(
+        .decksGetCounts,
+        params: DeckCountsParams(deck: DeckSelector(id: requested.rawValue), session: initial.session),
+        as: CountsWire.self
+    )
+    try checkReturnedDeck(counts, requested: requested)
+
+    let final = try identity(try await rpc.call(.collectionGet, params: SessionParams(session: initial.session), as: CollectionWire.self))
+    return try finishSnapshot(
+        requested: requested, deck: deck, counts: counts, initial: initial, final: final, retrievedAt: retrievedAt)
+}
+
+private func requestedDeckID(_ raw: String) throws -> AnkiEntityID {
+    guard let id = AnkiEntityID(raw) else { throw AnkiSnapshotError.invalidDeckID }
+    return id
+}
+
+private func validateDescribe(_ describe: DescribeWire) throws {
     guard !describe.ankiVersion.isEmpty else { throw AnkiSnapshotError.malformedResponse(.apiDescribe) }
     guard describe.apiMajor == 1 else { throw AnkiSnapshotError.unsupportedAPIVersion(describe.apiMajor) }
     for required in [AnkiMethod.apiDescribe, .collectionGet, .decksList, .decksGetCounts] {
@@ -85,10 +141,9 @@ public func assembleAnkiSnapshot(
             throw AnkiSnapshotError.missingCapability(required.rawValue)
         }
     }
+}
 
-    let initial = try collectionIdentity(&rpc, session: nil)
-    let decks = try rpc.call(
-        .decksList, params: SessionParams(session: initial.session), as: [DeckWire].self)
+private func selectDeck(_ decks: [DeckWire], requested: AnkiEntityID) throws -> DeckWire {
     guard decks.allSatisfy({ AnkiEntityID($0.id) != nil }) else {
         throw AnkiSnapshotError.malformedResponse(.decksList)
     }
@@ -97,30 +152,35 @@ public func assembleAnkiSnapshot(
     guard let deck = matches.first else { throw AnkiSnapshotError.missingDeck(id: requested.rawValue) }
     guard deck.kind == "normal" else { throw AnkiSnapshotError.nonNormalDeck(id: requested.rawValue) }
     guard !deck.name.isEmpty else { throw AnkiSnapshotError.malformedResponse(.decksList) }
+    return deck
+}
 
-    let wire = try rpc.call(
-        .decksGetCounts,
-        params: DeckCountsParams(deck: DeckSelector(id: requested.rawValue), session: initial.session),
-        as: CountsWire.self
-    )
+private func checkReturnedDeck(_ wire: CountsWire, requested: AnkiEntityID) throws {
     guard let returnedID = wire.deckId else { throw AnkiSnapshotError.malformedResponse(.decksGetCounts) }
     guard returnedID == requested.rawValue else {
         throw AnkiSnapshotError.deckIDMismatch(expected: requested.rawValue, actual: returnedID)
     }
+}
 
-    let final = try collectionIdentity(&rpc, session: initial.session)
+private func finishSnapshot(
+    requested: AnkiEntityID,
+    deck: DeckWire,
+    counts: CountsWire,
+    initial: CollectionIdentity,
+    final: CollectionIdentity,
+    retrievedAt: Date
+) throws -> AnkiSnapshot {
     guard final.session == initial.session else { throw AnkiSnapshotError.staleSession }
     guard final.profile == initial.profile, final.scheduler == initial.scheduler else {
         throw AnkiSnapshotError.collectionChanged
     }
-
     return AnkiSnapshot(
         profile: initial.profile,
         session: initial.session,
         scheduler: initial.scheduler,
         deckID: requested,
         deckName: deck.name,
-        counts: try validate(wire),
+        counts: try validate(counts),
         retrievedAt: retrievedAt
     )
 }
@@ -170,6 +230,26 @@ private struct RPCResponse<Payload: Decodable>: Decodable {
     }
 }
 
+private func encodeRPCRequest<Params: Encodable>(_ method: AnkiMethod, id: Int, params: Params) throws -> Data {
+    try JSONEncoder().encode(RPCRequest(id: id, method: method.rawValue, params: params))
+}
+
+private func decodeRPCResponse<Payload: Decodable>(
+    _ raw: Data, id: Int, method: AnkiMethod, as: Payload.Type
+) throws -> Payload {
+    guard let response = try? JSONDecoder().decode(RPCResponse<Payload>.self, from: raw),
+          response.jsonrpc == "2.0"
+    else { throw AnkiSnapshotError.malformedResponse(method) }
+    guard response.id == id else {
+        throw AnkiSnapshotError.responseIDMismatch(expected: id, actual: response.id)
+    }
+    if let failure = response.failure {
+        throw AnkiSnapshotError.apiError(code: failure.code, message: failure.message)
+    }
+    guard let payload = response.payload else { throw AnkiSnapshotError.malformedResponse(method) }
+    return payload
+}
+
 private struct RPCClient {
     let transport: AnkiTransport
     private var lastID = 0
@@ -183,19 +263,28 @@ private struct RPCClient {
     ) throws -> Payload {
         lastID += 1
         let id = lastID
-        let request = try JSONEncoder().encode(RPCRequest(id: id, method: method.rawValue, params: params))
-        let raw = try transport(request)
-        guard let response = try? JSONDecoder().decode(RPCResponse<Payload>.self, from: raw),
-              response.jsonrpc == "2.0"
-        else { throw AnkiSnapshotError.malformedResponse(method) }
-        guard response.id == id else {
-            throw AnkiSnapshotError.responseIDMismatch(expected: id, actual: response.id)
-        }
-        if let failure = response.failure {
-            throw AnkiSnapshotError.apiError(code: failure.code, message: failure.message)
-        }
-        guard let payload = response.payload else { throw AnkiSnapshotError.malformedResponse(method) }
-        return payload
+        let raw = try transport(try encodeRPCRequest(method, id: id, params: params))
+        return try decodeRPCResponse(raw, id: id, method: method, as: Payload.self)
+    }
+}
+
+private struct AsyncRPCClient {
+    let transport: AnkiAsyncTransport
+    private var lastID = 0
+
+    init(transport: @escaping AnkiAsyncTransport) { self.transport = transport }
+
+    mutating func call<Params: Encodable, Payload: Decodable>(
+        _ method: AnkiMethod,
+        params: Params,
+        as: Payload.Type
+    ) async throws -> Payload {
+        lastID += 1
+        let id = lastID
+        try _Concurrency.Task.checkCancellation()
+        let raw = try await transport(try encodeRPCRequest(method, id: id, params: params))
+        try _Concurrency.Task.checkCancellation()
+        return try decodeRPCResponse(raw, id: id, method: method, as: Payload.self)
     }
 }
 
@@ -266,8 +355,7 @@ private struct CollectionIdentity: Equatable {
     let scheduler: AnkiScheduler
 }
 
-private func collectionIdentity(_ rpc: inout RPCClient, session: String?) throws -> CollectionIdentity {
-    let wire = try rpc.call(.collectionGet, params: SessionParams(session: session), as: CollectionWire.self)
+private func identity(_ wire: CollectionWire) throws -> CollectionIdentity {
     guard !wire.profile.isEmpty, !wire.session.isEmpty else {
         throw AnkiSnapshotError.malformedResponse(.collectionGet)
     }
