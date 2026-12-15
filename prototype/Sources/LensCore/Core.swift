@@ -32,7 +32,14 @@ public func relativeChange(previous: Double, current: Double) -> Double? {
     return change.isFinite ? change : nil
 }
 public func nextDurationEstimate(previous: Double, observed: Double, alpha: Double = 0.25) -> Double? {
-    guard previous.isFinite, observed.isFinite, alpha.isFinite, previous > 0, observed > 0, (0...1).contains(alpha) else { return nil }; return previous*(1-alpha)+observed*alpha
+    guard previous.isFinite, observed.isFinite, alpha.isFinite,
+          previous > 0, observed > 0, (0...1).contains(alpha)
+    else { return nil }
+
+    let lower = min(previous, observed)
+    let upper = max(previous, observed)
+    let weighted = previous*(1-alpha)+observed*alpha
+    return min(max(weighted, lower), upper)
 }
 public struct Exam: Sendable {
     public let id: String; public let day: Int; public let sections: [Int]
