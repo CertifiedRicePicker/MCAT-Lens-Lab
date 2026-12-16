@@ -426,6 +426,29 @@ struct CoreTests {
     #expect(atomicFirst.unplaced.isEmpty)
   }
 
+  @Test func testAtomicRepairMovesOnlyTheSmallestSufficientBlock() throws {
+    let days = [Day(index: 0, capacity: 140), Day(index: 1, capacity: 60), Day(index: 2, capacity: 0)]
+    let tasks = [
+      Task(id: "long", minutes: 60, earliest: 0, deadline: 1, priority: 2, splittable: false),
+      Task(id: "short", minutes: 30, earliest: 0, deadline: 1, priority: 1, splittable: false),
+      Task(id: "target", minutes: 80, earliest: 0, deadline: 2, priority: 1, splittable: false)
+    ]
+    let result = try plan(days: days, tasks: tasks)
+    #expect(result.allocations == [
+      Allocation(task: "long", day: 0, minutes: 60),
+      Allocation(task: "short", day: 1, minutes: 30),
+      Allocation(task: "target", day: 0, minutes: 80)
+    ])
+    #expect(result.unplaced.isEmpty)
+    #expect(isLegalPlacement(result.allocations, days: days, tasks: tasks))
+
+    let reducedDays = [days[0], Day(index: 1, capacity: 29), days[2]]
+    let overloaded = try plan(days: reducedDays, tasks: tasks)
+    #expect(overloaded.unplaced == [Remainder(task: "target", minutes: 80)])
+    #expect(isLegalPlacement(overloaded.allocations, days: reducedDays, tasks: tasks,
+                             unplaced: overloaded.unplaced))
+  }
+
   @Test func testSevenDaySchedulePlacementIsLegalAndOrderIndependent() throws {
     let days = (0..<7).map { index in
       Day(index: index, capacity: 120, reserved: index == 2 ? 30 : 0, rest: index == 3)

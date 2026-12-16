@@ -96,6 +96,7 @@ public enum PlanError: Error { case invalidInput }
 // An empty day list is valid: nothing can be placed, so every task is reported as unplaced.
 // If the baseline leaves work unplaced, a fixed set of alternate orderings is tried. One is kept only if
 // no task has more unplaced minutes than under the baseline and at least one task has fewer.
+// A final bounded repair can move one placed atomic block to make room for one unplaced atomic block.
 public func plan(days: [Day], tasks: [Task]) throws -> Plan {
     guard Set(days.map(\.index)).count == days.count, Set(tasks.map(\.id)).count == tasks.count,
           days.allSatisfy({$0.index >= 0 && $0.capacity >= 0 && $0.reserved >= 0}),
@@ -119,8 +120,71 @@ public func plan(days: [Day], tasks: [Task]) throws -> Plan {
             if noRegression && improves { chosen = candidate; break }
         }
     }
+    if let repair = findAtomicRelocation(
+        days: sortedDays, tasks: tasks, capacity: initialCapacity,
+        allocations: chosen.allocations, unplaced: chosen.unplaced
+    ) {
+        let blocker = chosen.allocations[repair.blockerIndex]
+        let rescued = chosen.unplaced.remove(at: repair.remainderIndex)
+        chosen.allocations[repair.blockerIndex] = Allocation(
+            task: blocker.task, day: repair.destination, minutes: blocker.minutes)
+        chosen.allocations.append(Allocation(task: rescued.task, day: blocker.day, minutes: rescued.minutes))
+    }
     if !chosen.unplaced.isEmpty { warnings.append("Greedy baseline left work unplaced. Review constraints, reorder tasks or use a solver; this does not prove infeasibility.") }
     return Plan(allocations:chosen.allocations,unplaced:chosen.unplaced,warnings:warnings)
+}
+
+private struct AtomicRelocation {
+    let remainderIndex: Int
+    let blockerIndex: Int
+    let destination: Int
+}
+
+private func findAtomicRelocation(
+    days: [Day], tasks: [Task], capacity: [Int: Int],
+    allocations: [Allocation], unplaced: [Remainder]
+) -> AtomicRelocation? {
+    guard !unplaced.isEmpty, !allocations.isEmpty, days.count > 1 else { return nil }
+    let atomic = Dictionary(uniqueKeysWithValues: tasks.lazy.filter { !$0.splittable }.map { ($0.id, $0) })
+    let requests = unplaced.enumerated().compactMap { index, remainder in
+        atomic[remainder.task].map { (index: index, task: $0) }
+    }.sorted { baselineOrder($0.task, $1.task) }
+    guard !requests.isEmpty else { return nil }
+
+    var free = capacity
+    for row in allocations { free[row.day, default: 0] -= row.minutes }
+    let mostFree = free.values.max() ?? 0
+    // Test the smallest viable move first. A block sized to exactly fill a day is valid.
+    let blockers = allocations.enumerated().compactMap { index, row in
+        atomic[row.task].flatMap { task in
+            row.minutes <= mostFree ? (index: index, row: row, task: task) : nil
+        }
+    }.sorted {
+        ($0.row.minutes, $0.row.day, $0.row.task) < ($1.row.minutes, $1.row.day, $1.row.task)
+    }
+    // Count both blocker and destination inspections, including rejected windows. Commit at most one move.
+    var remainingChecks = 4_096
+    for request in requests {
+        for blocker in blockers {
+            guard remainingChecks > 0 else { return nil }
+            remainingChecks -= 1
+            let source = blocker.row.day
+            guard (request.task.earliest...request.task.deadline).contains(source),
+                  request.task.minutes - free[source, default: 0] <= blocker.row.minutes
+            else { continue }
+            for day in days {
+                guard remainingChecks > 0 else { return nil }
+                remainingChecks -= 1
+                guard day.index != source,
+                      (blocker.task.earliest...blocker.task.deadline).contains(day.index),
+                      free[day.index, default: 0] >= blocker.row.minutes
+                else { continue }
+                return AtomicRelocation(remainderIndex: request.index, blockerIndex: blocker.index,
+                                        destination: day.index)
+            }
+        }
+    }
+    return nil
 }
 
 private func greedy(sortedDays: [Day], capacity initialCapacity: [Int:Int], tasks: [Task], order: (Task, Task) -> Bool) -> (allocations: [Allocation], unplaced: [Remainder]) {

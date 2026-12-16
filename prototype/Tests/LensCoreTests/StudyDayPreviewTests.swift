@@ -127,6 +127,53 @@ struct StudyDayPreviewTests {
             tasks: tasks, accepted: preview.proposed, commitments: commitments)
     }
 
+    @Test func previewRecoversAnExamByMovingOneTimedSection() throws {
+        let days = [
+            Day(index: 0, capacity: 100, reserved: 40),
+            Day(index: 1, capacity: 565, reserved: 25),
+            Day(index: 2, capacity: 135, reserved: 45),
+            Day(index: 3, capacity: 600, rest: true)
+        ]
+        let tasks = [
+            Task(id: "content-review", minutes: 60, earliest: 0, deadline: 0, priority: 1),
+            Task(id: "timed-section", minutes: 90, earliest: 1, deadline: 2, priority: 1, splittable: false),
+            Task(id: "full-length", minutes: 450, earliest: 1, deadline: 3, priority: 2, splittable: false)
+        ]
+        let commitments = [
+            StudyCommitment(id: "cars", day: 0, minutes: 40, kind: .cars),
+            StudyCommitment(id: "anki-1", day: 1, minutes: 25, kind: .review),
+            StudyCommitment(id: "anki-2", day: 2, minutes: 45, kind: .review)
+        ]
+        let accepted = try plan(days: days, tasks: tasks)
+        let originalRows = [
+            Allocation(task: "content-review", day: 0, minutes: 60),
+            Allocation(task: "timed-section", day: 1, minutes: 90),
+            Allocation(task: "full-length", day: 1, minutes: 450)
+        ]
+        #expect(accepted.allocations == originalRows)
+        let change = StudyDayChange(day: 1, capacity: 475)
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments, change: change)
+        #expect(preview.proposed.allocations == [
+            originalRows[0],
+            Allocation(task: "timed-section", day: 2, minutes: 90),
+            originalRows[2]
+        ])
+        #expect(preview.proposed.unplaced.isEmpty)
+        #expect(preview.commitments == commitments)
+        #expect(preview.conflicts.isEmpty)
+        #expect(preview.original == accepted)
+        #expect(accepted.allocations == originalRows)
+        try validateStudyPlan(
+            days: [days[0], Day(index: 1, capacity: 475, reserved: 25), days[2], days[3]],
+            tasks: tasks, accepted: preview.proposed, commitments: commitments)
+
+        let replay = try previewStudyDayChange(
+            days: days.reversed(), tasks: tasks.reversed(), accepted: accepted,
+            commitments: commitments.reversed(), change: change)
+        #expect(replay == preview)
+    }
+
     @Test func replayIsIdenticalWithPermutedInputs() throws {
         let days = [Day(index: 2, capacity: 70, reserved: 40), Day(index: 5, capacity: 40)]
         let tasks = [
