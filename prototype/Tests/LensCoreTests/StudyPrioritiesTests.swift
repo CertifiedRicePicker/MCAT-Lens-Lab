@@ -83,4 +83,18 @@ struct StudyPrioritiesTests {
       _ = try studyPriorities(areas: [], unplaced: [Remainder(task: "t", minutes: 0)])
     }
   }
+
+  @Test func plannerShortfallFlowsIntoPrioritiesWithoutChangingMinutes() throws {
+    let days = [Day(index: 0, capacity: 60), Day(index: 1, capacity: 60)]
+    let tasks = [Task(id: "Passage drills", minutes: 150, earliest: 0, deadline: 1, priority: 3)]
+    let accepted = try plan(days: days, tasks: tasks)
+    let allocated = accepted.allocations.reduce(0) { $0 + $1.minutes }
+    let unplaced = accepted.unplaced.reduce(0) { $0 + $1.minutes }
+    #expect(allocated + unplaced == 150)
+    #expect(unplaced > 0)
+
+    let priorities = try studyPriorities(areas: [], unplaced: accepted.unplaced)
+    #expect(priorities.map(\.id) == ["Passage drills"])
+    #expect(priorities.map(\.kind) == [.unplacedWork])
+  }
 }
