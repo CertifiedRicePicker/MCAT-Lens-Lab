@@ -1,0 +1,11 @@
+# Instructions for coding agents
+
+This public laboratory is experimental. Read [README.md](README.md) for its accepted checkpoints, portable scope, tested environment and native/live-service limitations. The separately maintained Open repository is a reviewed downstream export, not an automatic mirror.
+
+- Work on one explicitly scoped assignment against an exact approved base. Inspect actual source and the existing tests; prefer small patches and existing implementations over rewrites. Keep the main branch and unrelated paths unchanged. No private source, personal data, credentials, real Anki collection, live service calls, paid fallback or unapproved dependency/permission changes.
+- Use fabricated fixtures, meaningful boundary/failure regression cases and the installed Swift toolchain. The current package is in `prototype/`: run `(cd prototype && swift test --disable-xctest -j 4)` when available and applicable, or use the existing authorized hosted CI. Record the actual environment, commands and results; do not claim unrun tests, Mac-native verification or educational outcomes. Do not weaken tests to obtain green CI.
+- Keep portable behavior deterministic, distinguish missing and zero values, preserve hard planner constraints, and do not treat heuristic failure as infeasibility. Anki transport/interpreter code is fixture-only and not approved for live Anki use.
+- Use one adequately capable worker and proportionate reasoning by default. No automatic swarm, extra repair loops, merge or release without scope. Prefer direct issue/PR handoff and existing CI to requiring a maintainer to copy files, relay intermediate messages or run routine tests. Stop and state the blocker if a required capability or funding limit prevents execution; do not bypass restrictions.
+- Return one compact handoff: exact base/head, changed paths, actual test commands and outcomes (including skipped/failed checks), important limitations, requested reviewer decision and elapsed/usage when observable. Batch ordinary related changes; critical contracts require relevant separate review. An author-run test is not independent review. No new infrastructure or parallel tasks merely to consume available compute.
+
+These are repository guidelines within the user's authorization and actual tool limits.
