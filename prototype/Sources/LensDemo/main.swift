@@ -11,7 +11,8 @@ func describe(_ counts: Counts?) -> String {
 
 func describeChange(_ trend: PracticeScopeTrend) -> String {
     if let change = trend.percentagePointChange {
-        return "change " + String(format: "%+.1f", change) + " pp (\(trend.outcome.rawValue))"
+        let qualifier = trend.evidence == .overlappingIntervals ? "; confidence intervals overlap, so this comparison alone does not establish a reliable change" : ""
+        return "change " + String(format: "%+.1f", change) + " pp (\(trend.outcome.rawValue))" + qualifier
     }
     switch trend.outcome {
     case .notComparable: return "change not reported: attempt type unknown, so records are not comparable"
@@ -76,9 +77,10 @@ print("\nWhy no pooled total: QBankA and QBankB each improved by +10.0 pp, but c
 
 // MARK: Next-study suggestion
 
-let suggestion = intervention(recall: Counts(470, 500)!, practice: Counts(26, 50)!)
+let assessment = interventionAssessment(recall: Counts(470, 500)!, practice: Counts(26, 50)!)
 print("\n2. Next-study suggestion (fabricated scenario, not derived from the data above)")
-print("Recall 470/500, practice 26/50 → category: \(suggestion.rawValue)")
+print("Recall 470/500, practice 26/50 → category: \(assessment.intervention.rawValue)")
+for reason in assessment.reasons { print("• \(reason)") }
 print("This is a suggestion requiring investigation or your judgment, not a conclusion.")
 
 // MARK: Exam benchmark

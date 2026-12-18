@@ -54,6 +54,18 @@ public enum PracticeTrendOutcome: String, Equatable, Sendable {
     case notComparable
 }
 
+// Describes the relation between the two periods' Wilson 95% intervals. It is descriptive only:
+// overlap does not establish that a change is absent, and separation is not a significance test.
+// Wilson intervals assume approximately independent trials; repeated records can violate that.
+public enum PracticeEvidence: String, Equatable, Sendable {
+    // Both periods have attempts and their Wilson 95% intervals do not overlap.
+    case separatedIntervals
+    // Both periods have attempts and the Wilson 95% intervals overlap; this comparison alone does not establish a reliable change.
+    case overlappingIntervals
+    // No numerical comparison was made: missing evidence, zero attempts or an unknown attempt type.
+    case notEvaluated
+}
+
 public struct PracticeScopeTrend: Equatable, Sendable {
     public let scope: PracticeScope
     // nil means no records for the scope in that period; Counts(0, 0) means records with no attempts.
@@ -61,6 +73,7 @@ public struct PracticeScopeTrend: Equatable, Sendable {
     public let current: Counts?
     public let percentagePointChange: Double?
     public let outcome: PracticeTrendOutcome
+    public let evidence: PracticeEvidence
 }
 
 public enum PracticeTrendError: Error, Equatable, Sendable {
@@ -121,18 +134,23 @@ public func practiceTrend(
         guard scope.isComparable else {
             return PracticeScopeTrend(
                 scope: scope, previous: before, current: after,
-                percentagePointChange: nil, outcome: .notComparable)
+                percentagePointChange: nil, outcome: .notComparable, evidence: .notEvaluated)
         }
         guard let before, let after, let change = percentagePointChange(previous: before, current: after) else {
             return PracticeScopeTrend(
                 scope: scope, previous: before, current: after,
-                percentagePointChange: nil, outcome: .unavailable)
+                percentagePointChange: nil, outcome: .unavailable, evidence: .notEvaluated)
         }
         let outcome: PracticeTrendOutcome = change > 0 ? .increased : change < 0 ? .decreased : .unchanged
         return PracticeScopeTrend(
             scope: scope, previous: before, current: after,
-            percentagePointChange: change, outcome: outcome)
+            percentagePointChange: change, outcome: outcome, evidence: wilsonEvidence(before, after))
     }
+}
+
+private func wilsonEvidence(_ before: Counts, _ after: Counts) -> PracticeEvidence {
+    guard let a = before.wilson95, let b = after.wilson95 else { return .notEvaluated }
+    return a.upperBound < b.lowerBound || b.upperBound < a.lowerBound ? .separatedIntervals : .overlappingIntervals
 }
 
 private func add(_ counts: Counts, to totals: inout [PracticeScope: Counts], key: PracticeScope) throws {
