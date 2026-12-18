@@ -86,7 +86,8 @@ struct CoreTests {
   }
 
   @Test func testInterventionAssessmentExplainsComponentEvidence() {
-    let uncertain = interventionAssessment(recall: Counts(17, 20)!, practice: Counts(14, 20)!)
+    let uncertain = interventionAssessment(
+      recall: Counts(17, 20)!, practice: Counts(14, 20)!, minimumRecall: 10, minimumPractice: 10)
     #expect(uncertain.intervention == .investigateMixedEvidence)
     #expect(uncertain.recall == .uncertain && uncertain.practice == .uncertain)
     #expect(uncertain.reasons.count == 3)
