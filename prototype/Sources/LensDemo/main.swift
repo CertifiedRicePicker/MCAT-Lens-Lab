@@ -11,7 +11,7 @@ func describe(_ counts: Counts?) -> String {
 
 func describeChange(_ trend: PracticeScopeTrend) -> String {
     if let change = trend.percentagePointChange {
-        let qualifier = trend.evidence == .overlappingIntervals ? "; intervals overlap, so within sampling uncertainty" : ""
+        let qualifier = trend.evidence == .overlappingIntervals ? "; confidence intervals overlap, so this comparison alone does not establish a reliable change" : ""
         return "change " + String(format: "%+.1f", change) + " pp (\(trend.outcome.rawValue))" + qualifier
     }
     switch trend.outcome {

@@ -54,13 +54,13 @@ public enum PracticeTrendOutcome: String, Equatable, Sendable {
     case notComparable
 }
 
-// Describes whether a numerical change is distinguishable from sampling uncertainty.
-// Wilson intervals assume approximately independent trials; repeated records can violate that,
-// so this is a conservative flag, not a significance test.
+// Describes the relation between the two periods' Wilson 95% intervals. It is descriptive only:
+// overlap does not establish that a change is absent, and separation is not a significance test.
+// Wilson intervals assume approximately independent trials; repeated records can violate that.
 public enum PracticeEvidence: String, Equatable, Sendable {
     // Both periods have attempts and their Wilson 95% intervals do not overlap.
     case separatedIntervals
-    // Both periods have attempts, but the intervals overlap; the change is within sampling uncertainty.
+    // Both periods have attempts and the Wilson 95% intervals overlap; this comparison alone does not establish a reliable change.
     case overlappingIntervals
     // No numerical comparison was made: missing evidence, zero attempts or an unknown attempt type.
     case notEvaluated
