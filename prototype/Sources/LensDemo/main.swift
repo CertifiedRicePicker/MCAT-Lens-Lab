@@ -147,3 +147,15 @@ for allocation in preview.proposed.allocations.filter({ $0.day >= 3 }) {
 for remainder in preview.proposed.unplaced { print("Proposed unplaced: \(remainder.task), \(remainder.minutes)m") }
 print("Decision for you: move or keep the practice block, or accept the shortfall. This is a planner suggestion, not a verified schedule.")
 for limitation in preview.limitations { print("Limitation:", limitation) }
+
+print("\n4. Study priorities from the what-if (fabricated areas; unplaced work from the preview)")
+let guidance = try studyPriorities(
+    areas: [
+        StudyArea(id: "application", recall: Counts(470, 500)!, practice: Counts(26, 50)!),
+        StudyArea(id: "passage drills", recall: Counts(195, 200)!, practice: Counts(95, 100)!),
+    ],
+    unplaced: preview.proposed.unplaced)
+for priority in guidance {
+    print("\(priority.kind): \(priority.id)")
+    for reason in priority.reasons { print("  - \(reason)") }
+}
