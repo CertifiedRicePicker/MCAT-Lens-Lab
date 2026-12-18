@@ -1,0 +1,74 @@
+import Testing
+
+@testable import LensCore
+
+struct StudyPrioritiesTests {
+  @Test func testCategoriesMapToActionKinds() throws {
+    let priorities = try studyPriorities(
+      areas: [
+        StudyArea(id: "application", recall: Counts(470, 500)!, practice: Counts(26, 50)!),
+        StudyArea(id: "maintain", recall: Counts(195, 200)!, practice: Counts(95, 100)!),
+        StudyArea(id: "recall", recall: Counts(100, 200)!, practice: Counts(95, 100)!),
+        StudyArea(id: "mixed", recall: Counts(25, 30)!, practice: Counts(20, 50)!),
+        StudyArea(id: "thin", recall: Counts(2, 2)!, practice: Counts(0, 1)!),
+      ], unplaced: [])
+    let kinds = Dictionary(uniqueKeysWithValues: priorities.map { ($0.id, $0.kind) })
+    #expect(kinds["application"] == .reviewWeakArea)
+    #expect(kinds["recall"] == .reviewWeakArea)
+    #expect(kinds["maintain"] == .maintain)
+    #expect(kinds["mixed"] == .reviewMixedEvidence)
+    #expect(kinds["thin"] == .gatherEvidence)
+  }
+
+  @Test func testMissingEvidenceIsNotRankedAsWeakness() throws {
+    let priorities = try studyPriorities(
+      areas: [
+        StudyArea(id: "no-attempts", recall: Counts(0, 0)!, practice: Counts(0, 0)!),
+        StudyArea(id: "just-short", recall: Counts(29, 29)!, practice: Counts(0, 19)!),
+      ], unplaced: [])
+    #expect(priorities.allSatisfy { $0.kind == .gatherEvidence })
+    #expect(priorities.allSatisfy { $0.reasons.first?.contains("collect more practice") == true })
+  }
+
+  @Test func testOrderingIsCategoricalAndDeterministic() throws {
+    let areas = [
+      StudyArea(id: "b-maintain", recall: Counts(195, 200)!, practice: Counts(95, 100)!),
+      StudyArea(id: "a-weak", recall: Counts(470, 500)!, practice: Counts(26, 50)!),
+      StudyArea(id: "c-thin", recall: Counts(2, 2)!, practice: Counts(0, 1)!),
+    ]
+    let unplaced = [
+      Remainder(task: "z-task", minutes: 30),
+      Remainder(task: "a-task", minutes: 60),
+    ]
+    let forward = try studyPriorities(areas: areas, unplaced: unplaced)
+    let reversed = try studyPriorities(areas: Array(areas.reversed()), unplaced: Array(unplaced.reversed()))
+    #expect(forward == reversed)
+    #expect(forward.map(\.id) == ["a-task", "z-task", "a-weak", "c-thin", "b-maintain"])
+    #expect(forward.map(\.kind) == [.unplacedWork, .unplacedWork, .reviewWeakArea, .gatherEvidence, .maintain])
+  }
+
+  @Test func testUnplacedWorkIsAggregatedAndLabelledHeuristic() throws {
+    let priorities = try studyPriorities(
+      areas: [], unplaced: [Remainder(task: "Kaplan circuits", minutes: 40), Remainder(task: "Kaplan circuits", minutes: 20)])
+    #expect(priorities.count == 1)
+    #expect(priorities.first?.id == "Kaplan circuits")
+    #expect(priorities.first?.kind == .unplacedWork)
+    #expect(priorities.first?.reasons.first?.contains("60 minutes") == true)
+    #expect(priorities.first?.reasons.last?.contains("not proof") == true)
+  }
+
+  @Test func testInvalidInputIsRejected() {
+    #expect(throws: StudyPriorityError.invalidInput) {
+      _ = try studyPriorities(areas: [
+        StudyArea(id: "dup", recall: Counts(1, 1)!, practice: Counts(1, 1)!),
+        StudyArea(id: "dup", recall: Counts(1, 1)!, practice: Counts(1, 1)!),
+      ], unplaced: [])
+    }
+    #expect(throws: StudyPriorityError.invalidInput) {
+      _ = try studyPriorities(areas: [StudyArea(id: "", recall: Counts(1, 1)!, practice: Counts(1, 1)!)], unplaced: [])
+    }
+    #expect(throws: StudyPriorityError.invalidInput) {
+      _ = try studyPriorities(areas: [], unplaced: [Remainder(task: "t", minutes: 0)])
+    }
+  }
+}
