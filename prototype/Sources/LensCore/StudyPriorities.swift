@@ -1,6 +1,9 @@
 // Orders study actions from existing intervention categories and planner leftovers.
-// Ordering is categorical, never a weighted score. Missing evidence is not a weakness, and unplaced
+// Ordering is categorical, never a weighted score. It is an illustrative heuristic, not a validated
+// educational optimum or a deadline-aware ranking. Missing evidence is not a weakness, and unplaced
 // work is a heuristic result: it does not prove that the work cannot fit.
+// Callers must supply comparable, appropriately scoped evidence (one provider, topic, attempt type and
+// timing condition per area). This function does not validate provider comparability.
 
 public struct StudyArea: Equatable, Sendable {
     public let id: String
@@ -31,7 +34,11 @@ public func studyPriorities(areas: [StudyArea], unplaced: [Remainder]) throws ->
     else { throw StudyPriorityError.invalidInput }
 
     var minutesByTask: [String: Int] = [:]
-    for remainder in unplaced { minutesByTask[remainder.task, default: 0] += remainder.minutes }
+    for remainder in unplaced {
+        let (sum, overflow) = minutesByTask[remainder.task, default: 0].addingReportingOverflow(remainder.minutes)
+        guard !overflow else { throw StudyPriorityError.invalidInput }
+        minutesByTask[remainder.task] = sum
+    }
     var priorities = minutesByTask.map { entry in
         StudyPriority(id: entry.key, kind: .unplacedWork, reasons: [
             "\(entry.value) minutes of flexible work could not be placed within the supplied days and windows by the baseline planner.",

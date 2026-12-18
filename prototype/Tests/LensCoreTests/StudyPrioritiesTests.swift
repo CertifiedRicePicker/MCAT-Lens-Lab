@@ -57,6 +57,18 @@ struct StudyPrioritiesTests {
     #expect(priorities.first?.reasons.last?.contains("not proof") == true)
   }
 
+  @Test func testUnplacedMinutesOverflowIsRejected() throws {
+    #expect(throws: StudyPriorityError.invalidInput) {
+      _ = try studyPriorities(areas: [], unplaced: [
+        Remainder(task: "t", minutes: Int.max), Remainder(task: "t", minutes: 1),
+      ])
+    }
+    let largest = try studyPriorities(areas: [], unplaced: [
+      Remainder(task: "t", minutes: Int.max - 1), Remainder(task: "t", minutes: 1),
+    ])
+    #expect(largest.first?.reasons.first?.contains("\(Int.max) minutes") == true)
+  }
+
   @Test func testInvalidInputIsRejected() {
     #expect(throws: StudyPriorityError.invalidInput) {
       _ = try studyPriorities(areas: [
