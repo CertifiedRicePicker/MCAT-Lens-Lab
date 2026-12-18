@@ -84,6 +84,28 @@ struct CoreTests {
       intervention(recall: Counts(100, 200)!, practice: Counts(20, 100)!) == .investigateFoundation)
     #expect(intervention(recall: Counts(195, 200)!, practice: Counts(95, 100)!) == .maintenance)
   }
+
+  @Test func testInterventionAssessmentExplainsComponentEvidence() {
+    let uncertain = interventionAssessment(recall: Counts(17, 20)!, practice: Counts(14, 20)!)
+    #expect(uncertain.intervention == .investigateMixedEvidence)
+    #expect(uncertain.recall == .uncertain && uncertain.practice == .uncertain)
+    #expect(uncertain.reasons.count == 3)
+
+    let thinRecall = interventionAssessment(recall: Counts(2, 2)!, practice: Counts(26, 50)!)
+    #expect(thinRecall.intervention == .gatherEvidence)
+    #expect(thinRecall.recall == .insufficientSample)
+    #expect(thinRecall.practice == .belowTarget)
+    #expect(thinRecall.reasons[0].contains("insufficient"))
+
+    // The minimum sample is inclusive: 29 attempts is too few, 30 is enough to classify.
+    #expect(interventionAssessment(recall: Counts(29, 29)!, practice: Counts(26, 50)!).recall == .insufficientSample)
+    #expect(interventionAssessment(recall: Counts(30, 30)!, practice: Counts(26, 50)!).recall != .insufficientSample)
+
+    let invalid = interventionAssessment(recall: Counts(1, 1)!, practice: Counts(1, 1)!, minimumRecall: 0)
+    #expect(invalid.intervention == .gatherEvidence)
+    #expect(invalid.recall == .notEvaluated && invalid.practice == .notEvaluated)
+  }
+
   @Test func testBenchmarkExclusions() {
     let e = [
       Exam(

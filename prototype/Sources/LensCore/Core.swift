@@ -70,14 +70,58 @@ public func benchmark(_ exams: [Exam], asOf: Int, maxAge: Int = 42) -> Benchmark
 public enum Intervention: String, Sendable { case gatherEvidence, investigateFoundation, applicationPractice, recallSupport, maintenance, investigateMixedEvidence }
 // Example policy, NOT validated MCAT cutoffs. Feed comparable counts, not mixed providers.
 public func intervention(recall: Counts, practice: Counts, minimumRecall: Int = 30, minimumPractice: Int = 20, recallTarget: Double = 0.85, practiceTarget: Double = 0.70) -> Intervention {
-    guard minimumRecall > 0, minimumPractice > 0, (0...1).contains(recallTarget), (0...1).contains(practiceTarget), recall.total >= minimumRecall, practice.total >= minimumPractice, let r=recall.wilson95, let p=practice.wilson95 else { return .gatherEvidence }
-    let rWeak = r.upperBound < recallTarget, pWeak = p.upperBound < practiceTarget
-    let rStrong = r.lowerBound >= recallTarget, pStrong = p.lowerBound >= practiceTarget
-    if rWeak && pWeak { return .investigateFoundation }
-    if rStrong && pWeak { return .applicationPractice }
-    if rWeak && pStrong { return .recallSupport }
-    if rStrong && pStrong { return .maintenance }
-    return .investigateMixedEvidence
+    interventionAssessment(recall: recall, practice: practice, minimumRecall: minimumRecall, minimumPractice: minimumPractice, recallTarget: recallTarget, practiceTarget: practiceTarget).intervention
+}
+// How strongly one component's evidence supports a judgment. `notEvaluated` means invalid policy settings.
+public enum ComponentEvidence: String, Equatable, Sendable {
+    case insufficientSample, belowTarget, atOrAboveTarget, uncertain, notEvaluated
+}
+public struct InterventionAssessment: Equatable, Sendable {
+    public let intervention: Intervention
+    public let recall: ComponentEvidence
+    public let practice: ComponentEvidence
+    // Deterministic explanation of the category, including components that were too uncertain or small to use.
+    public let reasons: [String]
+}
+public func interventionAssessment(recall: Counts, practice: Counts, minimumRecall: Int = 30, minimumPractice: Int = 20, recallTarget: Double = 0.85, practiceTarget: Double = 0.70) -> InterventionAssessment {
+    guard minimumRecall > 0, minimumPractice > 0, (0...1).contains(recallTarget), (0...1).contains(practiceTarget) else {
+        return InterventionAssessment(intervention: .gatherEvidence, recall: .notEvaluated, practice: .notEvaluated,
+                                      reasons: ["Policy settings are invalid, so no recommendation was generated."])
+    }
+    let recallEvidence = componentEvidence(recall, minimum: minimumRecall, target: recallTarget)
+    let practiceEvidence = componentEvidence(practice, minimum: minimumPractice, target: practiceTarget)
+    let category: Intervention
+    switch (recallEvidence, practiceEvidence) {
+    case (.insufficientSample, _), (_, .insufficientSample): category = .gatherEvidence
+    case (.belowTarget, .belowTarget): category = .investigateFoundation
+    case (.atOrAboveTarget, .belowTarget): category = .applicationPractice
+    case (.belowTarget, .atOrAboveTarget): category = .recallSupport
+    case (.atOrAboveTarget, .atOrAboveTarget): category = .maintenance
+    default: category = .investigateMixedEvidence
+    }
+    return InterventionAssessment(
+        intervention: category, recall: recallEvidence, practice: practiceEvidence,
+        reasons: [
+            componentReason("Recall", recall, minimum: minimumRecall, target: recallTarget, recallEvidence),
+            componentReason("Practice", practice, minimum: minimumPractice, target: practiceTarget, practiceEvidence),
+            "Thresholds are example policy, not validated MCAT cutoffs; the category describes these observed counts only."
+        ])
+}
+private func componentEvidence(_ counts: Counts, minimum: Int, target: Double) -> ComponentEvidence {
+    guard counts.total >= minimum, let interval = counts.wilson95 else { return .insufficientSample }
+    if interval.upperBound < target { return .belowTarget }
+    if interval.lowerBound >= target { return .atOrAboveTarget }
+    return .uncertain
+}
+private func componentReason(_ name: String, _ counts: Counts, minimum: Int, target: Double, _ evidence: ComponentEvidence) -> String {
+    let targetText = String(format: "%.0f%%", target * 100)
+    guard evidence != .insufficientSample, let rate = counts.rate, let interval = counts.wilson95 else {
+        return "\(name): \(counts.total) attempts, below the minimum of \(minimum), so evidence is insufficient."
+    }
+    let position = evidence == .belowTarget ? "entirely below" : evidence == .atOrAboveTarget ? "entirely at or above" : "straddles"
+    return "\(name): \(counts.correct)/\(counts.total) (\(String(format: "%.1f%%", rate * 100))), 95% interval "
+        + String(format: "%.1f–%.1f%%", interval.lowerBound * 100, interval.upperBound * 100)
+        + ", \(position) the \(targetText) target."
 }
 public struct Day: Codable, Equatable, Sendable {
     public let index: Int; public let capacity: Int; public let reserved: Int; public let rest: Bool

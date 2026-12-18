@@ -162,6 +162,28 @@ struct PracticeTrendTests {
         #expect(trends.first?.previous == Counts(1, 10))
     }
 
+    @Test func wilsonIntervalsQualifyChangesByEvidenceStrength() throws {
+        let trends = try practiceTrend(
+            records: [
+                rec("a-prev", 2, scope("A"), 0, 1), rec("a-curr", 8, scope("A"), 1, 1),
+                rec("b-prev", 0, scope("B"), 10, 100), rec("b-curr", 9, scope("B"), 90, 100),
+                rec("c-prev", 1, scope("C"), 3, 4),
+            ],
+            previous: prev, current: curr)
+        #expect(trends.first { $0.scope == scope("A") }?.evidence == .overlappingIntervals)
+        #expect(trends.first { $0.scope == scope("B") }?.evidence == .separatedIntervals)
+        // One-sided evidence is not compared, so no interval qualifier applies.
+        #expect(trends.first { $0.scope == scope("C") }?.evidence == .notEvaluated)
+    }
+
+    @Test func noNumericChangeHasNotEvaluatedEvidence() throws {
+        let s = scope("N")
+        let trends = try practiceTrend(
+            records: [rec("n-prev", 3, s, 2, 5), rec("n-unknown", 9, scope("U", "bio", .unknown), 1, 2)],
+            previous: prev, current: curr)
+        #expect(trends.allSatisfy { $0.evidence == .notEvaluated })
+    }
+
     @Test func identicalRepeatedIdentityIsCountedOnce() throws {
         let a = scope("A")
         let records = [rec("1", 0, a, 5, 10), rec("1", 0, a, 5, 10), rec("2", 8, a, 5, 10)]
