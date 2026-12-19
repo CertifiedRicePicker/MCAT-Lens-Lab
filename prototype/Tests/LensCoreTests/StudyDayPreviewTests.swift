@@ -54,6 +54,42 @@ struct StudyDayPreviewTests {
         #expect(preview.proposed.unplaced == [Remainder(task: "flex", minutes: 20)])
     }
 
+    @Test func proposedWarningsIncludeEarlierDayConflicts() throws {
+        let days = [Day(index: 1, capacity: 40, reserved: 60), Day(index: 3, capacity: 100)]
+        let tasks = [Task(id: "flex", minutes: 20, earliest: 3, deadline: 3, priority: 1)]
+        let commitments = [StudyCommitment(id: "review", day: 1, minutes: 60, kind: .review)]
+        let accepted = try plan(days: days, tasks: tasks)
+        #expect(accepted.warnings == ["Day 1: reserved work exceeds capacity by 20 minutes."])
+
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments,
+            change: StudyDayChange(day: 3, capacity: 10))
+
+        #expect(preview.conflicts == [.protectedWorkOverCapacity(day: 1, excessMinutes: 20)])
+        #expect(preview.proposed.unplaced == [Remainder(task: "flex", minutes: 10)])
+        #expect(preview.proposed.warnings == [
+            "Day 1: reserved work exceeds capacity by 20 minutes.",
+            "Greedy baseline left work unplaced. Review constraints, reorder tasks or use a solver; this does not prove infeasibility."
+        ])
+    }
+
+    @Test func proposedWarningsIncludeEarlierDayRestConflict() throws {
+        let days = [Day(index: 1, capacity: 60, reserved: 30, rest: true), Day(index: 3, capacity: 50)]
+        let tasks = [Task(id: "flex", minutes: 30, earliest: 3, deadline: 3, priority: 1)]
+        let commitments = [StudyCommitment(id: "review", day: 1, minutes: 30, kind: .review)]
+        let accepted = try plan(days: days, tasks: tasks)
+        #expect(accepted.warnings == ["Day 1: protected rest conflicts with reserved work; review manually."])
+
+        let preview = try previewStudyDayChange(
+            days: days, tasks: tasks, accepted: accepted, commitments: commitments,
+            change: StudyDayChange(day: 3, capacity: 40))
+
+        #expect(preview.conflicts == [.protectedWorkOnRestDay(day: 1, minutes: 30)])
+        #expect(preview.proposed.warnings == [
+            "Day 1: protected rest conflicts with reserved work; review manually."
+        ])
+    }
+
     @Test func capacityEditsPreserveExistingFullRest() throws {
         let days = [Day(index: 4, capacity: 100, rest: true)]
         let tasks = [Task(id: "flex", minutes: 20, earliest: 4, deadline: 4, priority: 1)]

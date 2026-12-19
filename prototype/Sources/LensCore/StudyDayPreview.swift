@@ -144,8 +144,9 @@ public func previewStudyDayChange(
                     priority: task.priority, splittable: task.splittable)
     }
     let allocation = try plan(days: revisedDays.filter { $0.index >= change.day }, tasks: remainingTasks)
+    let earlierWarnings = revisedDays.filter { $0.index < change.day }.flatMap { dayConflictWarnings($0) }
     let proposed = Plan(allocations: earlierAllocations + allocation.allocations,
-                        unplaced: allocation.unplaced, warnings: allocation.warnings)
+                        unplaced: allocation.unplaced, warnings: earlierWarnings + allocation.warnings)
     let reasons = [
         "Confirmed day \(change.day): capacity \(changedDay.capacity) → \(change.capacity) minutes, full rest \(changedDay.rest) → \(change.rest ?? changedDay.rest).",
         "Kept earlier allocations and protected commitments. Replanned flexible work from day \(change.day) within the remaining daily capacity."
