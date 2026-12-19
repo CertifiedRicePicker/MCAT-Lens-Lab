@@ -152,6 +152,17 @@ struct StudyPrioritiesTests {
     }
   }
 
+  @Test func testAreaAndTaskIdentifiersMayOverlap() throws {
+    let priorities = try studyPriorities(
+      areas: [StudyArea(id: "biochem", recall: Counts(100, 200)!, practice: Counts(20, 100)!)],
+      unplaced: [Remainder(task: "biochem", minutes: 30)])
+    #expect(priorities.count == 2)
+    #expect(priorities.map(\.id) == ["biochem", "biochem"])
+    #expect(priorities.map(\.kind) == [.unplacedWork, .reviewWeakArea])
+    #expect(priorities[0].reasons.first?.contains("30 minutes") == true)
+    #expect(priorities[1].reasons.first?.contains("investigateFoundation") == true)
+  }
+
   @Test func plannerShortfallFlowsIntoPrioritiesWithoutChangingMinutes() throws {
     let days = [Day(index: 0, capacity: 60), Day(index: 1, capacity: 60)]
     let tasks = [Task(id: "Passage drills", minutes: 150, earliest: 0, deadline: 1, priority: 3)]
