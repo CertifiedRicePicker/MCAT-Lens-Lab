@@ -21,14 +21,71 @@ struct StudyPrioritiesTests {
 
     let byID = Dictionary(uniqueKeysWithValues: priorities.map { ($0.id, $0) })
     #expect(byID["application"]?.reasons.first?.contains("clearly classified") == true)
+    #expect(byID["application"]?.reasons.first?.contains("applicationPractice") == true)
+    #expect(byID["recall"]?.reasons.first?.contains("recallSupport") == true)
     #expect(byID["mixed"]?.reasons.first?.contains("entirely below its example target") == true)
     #expect(byID["mixed"]?.reasons.first?.contains("uncertain") == true)
+
+    let foundation = try studyPriorities(
+      areas: [StudyArea(id: "foundation", recall: Counts(100, 200)!, practice: Counts(20, 100)!)],
+      unplaced: [])
+    #expect(foundation.first?.kind == .reviewWeakArea)
+    #expect(foundation.first?.reasons.first?.contains("investigateFoundation") == true)
 
     let purelyUncertain = try studyPriorities(
       areas: [StudyArea(id: "borderline", recall: Counts(26, 30)!, practice: Counts(19, 20)!)],
       unplaced: [])
     #expect(purelyUncertain.first?.kind == .reviewMixedEvidence)
     #expect(purelyUncertain.first?.reasons.first?.contains("none lies entirely below") == true)
+  }
+
+  @Test func testGatherEvidenceNamesUnderSampledComponentAndFlagsBelowTarget() throws {
+    let areas = [
+      StudyArea(id: "recall-short-practice-weak", recall: Counts(2, 2)!, practice: Counts(26, 50)!),
+      StudyArea(id: "practice-short-recall-weak", recall: Counts(10, 50)!, practice: Counts(5, 10)!),
+      StudyArea(id: "recall-short-practice-strong", recall: Counts(2, 2)!, practice: Counts(95, 100)!),
+      StudyArea(id: "practice-short-recall-strong", recall: Counts(95, 100)!, practice: Counts(5, 10)!),
+      StudyArea(id: "both-short", recall: Counts(0, 0)!, practice: Counts(0, 0)!),
+    ]
+    let priorities = try studyPriorities(areas: areas, unplaced: [])
+    #expect(priorities.allSatisfy { $0.kind == .gatherEvidence })
+    let byID = Dictionary(uniqueKeysWithValues: priorities.map { ($0.id, $0) })
+
+    let recallShortWeak = byID["recall-short-practice-weak"]!.reasons[0]
+    #expect(recallShortWeak.contains("Recall has fewer attempts"))
+    #expect(recallShortWeak.contains("review practice"))
+    #expect(recallShortWeak.contains("collect more recall evidence"))
+
+    let practiceShortWeak = byID["practice-short-recall-weak"]!.reasons[0]
+    #expect(practiceShortWeak.contains("Practice has fewer attempts"))
+    #expect(practiceShortWeak.contains("review recall"))
+    #expect(practiceShortWeak.contains("collect more practice evidence"))
+
+    let recallShortStrong = byID["recall-short-practice-strong"]!.reasons[0]
+    #expect(recallShortStrong.contains("collect more recall evidence"))
+    #expect(!recallShortStrong.contains("collect more practice"))
+
+    let practiceShortStrong = byID["practice-short-recall-strong"]!.reasons[0]
+    #expect(practiceShortStrong.contains("collect more practice evidence"))
+    #expect(!practiceShortStrong.contains("collect more recall"))
+
+    let bothShort = byID["both-short"]!.reasons[0]
+    #expect(bothShort.contains("Both recall and practice"))
+    #expect(bothShort.contains("collect more practice and recall evidence"))
+  }
+
+  @Test func testWithinKindOrderingPrioritizesConfirmedBelowTarget() throws {
+    let areas = [
+      StudyArea(id: "a-untouched", recall: Counts(0, 0)!, practice: Counts(0, 0)!),
+      StudyArea(id: "z-partial-below", recall: Counts(2, 2)!, practice: Counts(26, 50)!),
+      StudyArea(id: "a-borderline", recall: Counts(26, 30)!, practice: Counts(19, 20)!),
+      StudyArea(id: "z-mixed-below", recall: Counts(25, 30)!, practice: Counts(20, 50)!),
+    ]
+    let forward = try studyPriorities(areas: areas, unplaced: [])
+    let reversed = try studyPriorities(areas: Array(areas.reversed()), unplaced: [])
+    #expect(forward == reversed)
+    #expect(forward.map(\.kind) == [.gatherEvidence, .gatherEvidence, .reviewMixedEvidence, .reviewMixedEvidence])
+    #expect(forward.map(\.id) == ["z-partial-below", "a-untouched", "z-mixed-below", "a-borderline"])
   }
 
   @Test func testMissingEvidenceIsNotRankedAsWeakness() throws {
@@ -129,5 +186,52 @@ struct StudyPrioritiesTests {
     #expect(priorities.first?.id == "Chapter remaining")
     #expect(priorities.first?.reasons.first?.contains("25 minutes") == true)
     #expect(priorities.first?.reasons.last?.contains("not proof") == true)
+  }
+
+  @Test func realisticWeekShortfallProducesActionableConsistentGuidance() throws {
+    let days = [
+      Day(index: 0, capacity: 150, reserved: 45),
+      Day(index: 1, capacity: 150, reserved: 60),
+    ]
+    let commitments = [
+      StudyCommitment(id: "anki-d0", day: 0, minutes: 45, kind: .review),
+      StudyCommitment(id: "cars-d1", day: 1, minutes: 60, kind: .cars),
+    ]
+    let tasks = [
+      Task(id: "Biochem passages", minutes: 120, earliest: 0, deadline: 1, priority: 2),
+      Task(id: "Circuits drill", minutes: 60, earliest: 1, deadline: 1, priority: 1),
+    ]
+    let accepted = try plan(days: days, tasks: tasks)
+    let preview = try previewStudyDayChange(
+      days: days, tasks: tasks, accepted: accepted, commitments: commitments,
+      change: StudyDayChange(day: 1, capacity: 50))
+    #expect(preview.conflicts == [.protectedWorkOverCapacity(day: 1, excessMinutes: 10)])
+    #expect(preview.proposed.allocations.reduce(0) { $0 + $1.minutes }
+      + preview.proposed.unplaced.reduce(0) { $0 + $1.minutes } == 180)
+
+    let priorities = try studyPriorities(
+      areas: [
+        StudyArea(id: "electrostatics", recall: Counts(470, 500)!, practice: Counts(20, 50)!),
+        StudyArea(id: "a-untouched", recall: Counts(0, 0)!, practice: Counts(0, 0)!),
+        StudyArea(id: "z-metabolism", recall: Counts(4, 5)!, practice: Counts(12, 40)!),
+        StudyArea(id: "a-borderline", recall: Counts(26, 30)!, practice: Counts(19, 20)!),
+        StudyArea(id: "z-kinetics", recall: Counts(25, 30)!, practice: Counts(20, 50)!),
+        StudyArea(id: "amino-acids", recall: Counts(195, 200)!, practice: Counts(95, 100)!),
+      ],
+      unplaced: preview.proposed.unplaced)
+
+    #expect(priorities.map(\.id) == [
+      "Biochem passages", "Circuits drill",
+      "electrostatics",
+      "z-metabolism", "a-untouched",
+      "z-kinetics", "a-borderline",
+      "amino-acids",
+    ])
+    #expect(priorities[2].reasons[0].contains("applicationPractice"))
+    #expect(priorities[3].reasons[0].contains("review practice"))
+    #expect(priorities[3].reasons[0].contains("collect more recall evidence"))
+    #expect(priorities[4].reasons[0].contains("Both recall and practice"))
+    #expect(priorities[5].reasons[0].contains("entirely below its example target"))
+    #expect(priorities[6].reasons[0].contains("none lies entirely below"))
   }
 }

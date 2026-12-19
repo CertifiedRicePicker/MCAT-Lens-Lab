@@ -1,7 +1,9 @@
 // Orders study actions from existing intervention categories and planner leftovers.
 // Ordering is categorical, never a weighted score. It is an illustrative heuristic, not a validated
-// educational optimum or a deadline-aware ranking. Missing evidence is not a weakness, and unplaced
-// work is a heuristic result: it does not prove that the work cannot fit.
+// educational optimum or a deadline-aware ranking. Within gatherEvidence and reviewMixedEvidence,
+// areas with one component entirely below its example target precede areas without one. Missing
+// evidence is not a weakness, and unplaced work is a heuristic result: it does not prove that the
+// work cannot fit.
 // Callers must supply comparable, appropriately scoped evidence (one provider, topic, attempt type and
 // timing condition per area). This function does not validate provider comparability.
 
@@ -39,11 +41,11 @@ public func studyPriorities(areas: [StudyArea], unplaced: [Remainder]) throws ->
         guard !overflow else { throw StudyPriorityError.invalidInput }
         minutesByTask[remainder.task] = sum
     }
-    var priorities = minutesByTask.map { entry in
-        StudyPriority(id: entry.key, kind: .unplacedWork, reasons: [
+    var entries: [(priority: StudyPriority, hasBelowTarget: Bool)] = minutesByTask.map { entry in
+        (StudyPriority(id: entry.key, kind: .unplacedWork, reasons: [
             "\(entry.value) minutes of flexible work could not be placed within the supplied days and windows by the baseline planner.",
             "This is a heuristic result, not proof that the work cannot fit; review deadlines or reorder tasks."
-        ])
+        ]), false)
     }
     for area in areas {
         let assessment = interventionAssessment(recall: area.recall, practice: area.practice)
@@ -52,10 +54,29 @@ public func studyPriorities(areas: [StudyArea], unplaced: [Remainder]) throws ->
         switch assessment.intervention {
         case .gatherEvidence:
             kind = .gatherEvidence
-            summary = "At least one component has fewer attempts than its minimum; collect more practice before judging this area."
-        case .investigateFoundation, .applicationPractice, .recallSupport:
+            switch (assessment.recall, assessment.practice) {
+            case (.insufficientSample, .insufficientSample):
+                summary = "Both recall and practice have fewer attempts than their minimums; collect more practice and recall evidence before judging this area."
+            case (.insufficientSample, .belowTarget):
+                summary = "Recall has fewer attempts than its minimum while practice lies entirely below its example target; review practice and collect more recall evidence."
+            case (.belowTarget, .insufficientSample):
+                summary = "Practice has fewer attempts than its minimum while recall lies entirely below its example target; review recall and collect more practice evidence."
+            case (.insufficientSample, _):
+                summary = "Recall has fewer attempts than its minimum; collect more recall evidence before judging this area."
+            case (_, .insufficientSample):
+                summary = "Practice has fewer attempts than its minimum; collect more practice evidence before judging this area."
+            default:
+                summary = "Evidence could not be evaluated; check policy settings before judging this area."
+            }
+        case .investigateFoundation:
             kind = .reviewWeakArea
-            summary = "Both components are clearly classified and at least one lies entirely below its example target; review this area."
+            summary = "Both components are clearly classified and lie entirely below their example targets (investigateFoundation); review foundational concepts and practice."
+        case .applicationPractice:
+            kind = .reviewWeakArea
+            summary = "Both components are clearly classified: recall is at or above target while practice lies entirely below its example target (applicationPractice); focus on application practice."
+        case .recallSupport:
+            kind = .reviewWeakArea
+            summary = "Both components are clearly classified: practice is at or above target while recall lies entirely below its example target (recallSupport); strengthen recall."
         case .investigateMixedEvidence:
             kind = .reviewMixedEvidence
             if assessment.recall == .belowTarget || assessment.practice == .belowTarget {
@@ -67,7 +88,11 @@ public func studyPriorities(areas: [StudyArea], unplaced: [Remainder]) throws ->
             kind = .maintain
             summary = "Both components lie at or above their example targets; maintain current practice."
         }
-        priorities.append(StudyPriority(id: area.id, kind: kind, reasons: [summary] + assessment.reasons))
+        let hasBelowTarget = assessment.recall == .belowTarget || assessment.practice == .belowTarget
+        entries.append((StudyPriority(id: area.id, kind: kind, reasons: [summary] + assessment.reasons), hasBelowTarget))
     }
-    return priorities.sorted { ($0.kind.rawValue, $0.id) < ($1.kind.rawValue, $1.id) }
+    return entries
+        .sorted { ($0.priority.kind.rawValue, $0.hasBelowTarget ? 0 : 1, $0.priority.id)
+                < ($1.priority.kind.rawValue, $1.hasBelowTarget ? 0 : 1, $1.priority.id) }
+        .map(\.priority)
 }
