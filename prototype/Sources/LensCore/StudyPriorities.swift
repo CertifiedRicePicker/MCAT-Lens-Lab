@@ -23,6 +23,10 @@ public enum StudyPriorityKind: Int, Equatable, Sendable {
 
 public struct StudyPriority: Equatable, Sendable {
     // An area id for evidence-based items, or a task id for unplaced work.
+    // Area and task identifiers occupy separate namespaces and may share the same value.
+    // Within one returned list, (kind, id) distinguishes entries. For persistent identity
+    // across assessments, use the source namespace (area or task) and id, because an area's
+    // priority kind can change.
     public let id: String
     public let kind: StudyPriorityKind
     public let reasons: [String]
