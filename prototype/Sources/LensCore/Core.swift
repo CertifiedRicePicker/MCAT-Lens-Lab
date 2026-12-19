@@ -116,7 +116,7 @@ private func componentEvidence(_ counts: Counts, minimum: Int, target: Double) -
     return .uncertain
 }
 private func componentReason(_ name: String, _ counts: Counts, minimum: Int, target: Double, _ evidence: ComponentEvidence) -> String {
-    let targetText = String(format: "%.0f%%", target * 100)
+    let targetText = String(format: "%.1f%%", target * 100)
     guard evidence != .insufficientSample, let rate = counts.rate, let interval = counts.wilson95 else {
         return "\(name): \(counts.total) attempts, below the minimum of \(minimum), so evidence is insufficient."
     }
@@ -143,6 +143,12 @@ public enum PlanError: Error { case invalidInput }
 // If the baseline leaves work unplaced, a fixed set of alternate orderings is tried. One is kept only if
 // no task has more unplaced minutes than under the baseline and at least one task has fewer.
 // A final bounded repair can move one placed atomic block to make room for one unplaced atomic block.
+func dayConflictWarnings(_ day: Day) -> [String] {
+    var warnings = [String]()
+    if day.rest && day.reserved > 0 { warnings.append("Day \(day.index): protected rest conflicts with reserved work; review manually.") }
+    if day.reserved > day.capacity { warnings.append("Day \(day.index): reserved work exceeds capacity by \(day.reserved-day.capacity) minutes.") }
+    return warnings
+}
 public func plan(days: [Day], tasks: [Task]) throws -> Plan {
     guard Set(days.map(\.index)).count == days.count, Set(tasks.map(\.id)).count == tasks.count,
           days.allSatisfy({$0.index >= 0 && $0.capacity >= 0 && $0.reserved >= 0}),
@@ -150,8 +156,7 @@ public func plan(days: [Day], tasks: [Task]) throws -> Plan {
     let sortedDays = days.sorted {$0.index < $1.index}
     var warnings = [String](), initialCapacity = [Int:Int]()
     for d in sortedDays {
-        if d.rest && d.reserved > 0 { warnings.append("Day \(d.index): protected rest conflicts with reserved work; review manually.") }
-        if d.reserved > d.capacity { warnings.append("Day \(d.index): reserved work exceeds capacity by \(d.reserved-d.capacity) minutes.") }
+        warnings.append(contentsOf: dayConflictWarnings(d))
         initialCapacity[d.index] = d.rest ? 0 : max(0,d.capacity-d.reserved)
     }
     var chosen = greedy(sortedDays: sortedDays, capacity: initialCapacity, tasks: tasks, order: baselineOrder)

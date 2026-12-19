@@ -140,6 +140,27 @@ struct CoreTests {
     #expect(perfectAtUnitTarget.intervention == .investigateMixedEvidence)
   }
 
+  @Test func testCustomFractionalTargetExplanationMatchesDisplayedInterval() {
+    // 0.854 rounds to 85% at whole-percent precision, which contradicted the displayed 85.3% upper bound.
+    let assessment = interventionAssessment(
+      recall: Counts(470, 500)!, practice: Counts(34000, 40000)!,
+      recallTarget: 0.85, practiceTarget: 0.854)
+    #expect(assessment.practice == .belowTarget)
+    #expect(
+      assessment.reasons[0]
+        == "Recall: 470/500 (94.0%), 95% interval 91.6–95.8%, entirely at or above the 85.0% target.")
+    #expect(
+      assessment.reasons[1]
+        == "Practice: 34000/40000 (85.0%), 95% interval 84.6–85.3%, entirely below the 85.4% target.")
+
+    let second = interventionAssessment(
+      recall: Counts(23, 32)!, practice: Counts(26, 50)!, recallTarget: 0.845)
+    #expect(second.recall == .belowTarget)
+    #expect(
+      second.reasons[0]
+        == "Recall: 23/32 (71.9%), 95% interval 54.6–84.4%, entirely below the 84.5% target.")
+  }
+
   @Test func testBenchmarkExclusions() {
     let e = [
       Exam(
