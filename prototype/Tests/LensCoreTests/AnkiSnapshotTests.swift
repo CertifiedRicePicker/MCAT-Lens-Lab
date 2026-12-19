@@ -229,6 +229,23 @@ struct AnkiSnapshotTests {
         #expect(thrownError { try assemble(f) } == .missingCapability("decks.list"))
     }
 
+    @Test func duplicateOrContradictoryRequiredCapabilityIsMalformed() throws {
+        let others = #"{"name":"api.describe","available":true},{"name":"collection.get","available":true},{"name":"decks.getCounts","available":true}"#
+        let cases = [
+            #"{"name":"decks.list","available":true},{"name":"decks.list","available":false,"reason":"disabled"}"#,
+            #"{"name":"decks.list","available":false,"reason":"disabled"},{"name":"decks.list","available":true}"#,
+            #"{"name":"decks.list","available":true},{"name":"decks.list","available":true}"#,
+            #"{"name":"decks.list","available":false},{"name":"decks.list","available":false}"#,
+        ]
+        for pair in cases {
+            let f = fake(describe: describeWithMethods("\(others),\(pair)"))
+            #expect(thrownError { try assemble(f) } == .malformedResponse(.apiDescribe))
+        }
+        let nonRequiredDup = fake(describe: describeWithMethods(
+            #"\#(allMethodsAvailable),{"name":"extra.method","available":true},{"name":"extra.method","available":false}"#))
+        #expect(try assemble(nonRequiredDup).deckName == "Biochemistry")
+    }
+
     @Test func unsupportedAPIMajorVersionIsRejected() {
         let f = fake(describe: #"{"apiMajor":2,"ankiVersion":"26.0","schema":{},"methods":[\#(allMethodsAvailable)],"limits":{}}"#)
         #expect(thrownError { try assemble(f) } == .unsupportedAPIVersion(2))

@@ -346,6 +346,16 @@ private let fabricatedKey = "fabricated-test-key"
         }
     }
 
+    @Test func controlCharactersInAPIKeyAreInvalidConfiguration() {
+        FixtureProtocol.reset(normalResponder)
+        for badKey in ["tok\r\nX-Injected: 1", "tok\r", "tok\n", "tok\0", "tok\t", "tok\u{7F}"] {
+            #expect(throws: AnkiHTTPError.invalidConfiguration) {
+                _ = try makeLoopbackTransport(apiKey: badKey, timeout: 10, maxResponseBytes: 1024, makeConfiguration: { FixtureProtocol.configuration() })
+            }
+        }
+        #expect(FixtureProtocol.requests.isEmpty)
+    }
+
     @Test func hardenedConfigurationDisablesCookiesCachingAndCredentials() {
         let configuration = hardenedLoopbackConfiguration()
         #expect(configuration.httpCookieStorage == nil)
