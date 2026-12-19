@@ -20,7 +20,7 @@ func describeChange(_ trend: PracticeScopeTrend) -> String {
     }
 }
 
-print("MCAT Lens — synthetic weekly learning report (NOT personal data)")
+print("MCAT Lens — synthetic weekly practice report (NOT personal data)")
 print("Descriptive only: observed counts in two equal 7-day windows. Not a learning gain, cause, mastery estimate, score prediction, or FSRS result.")
 
 // MARK: Practice evidence
@@ -101,6 +101,7 @@ let tasks = [
     Task(id: "Kaplan circuits", minutes: 120, earliest: 0, deadline: 3, priority: 2),
     Task(id: "Remediation", minutes: 60, earliest: 0, deadline: 4, priority: 4),
     Task(id: "Passage drills", minutes: 40, earliest: 2, deadline: 4, priority: 3),
+    Task(id: "Physics review", minutes: 40, earliest: 3, deadline: 3, priority: 1),
 ]
 // Protected commitments are fixed inputs; each day's reserved minutes must equal their sum.
 let commitments = [

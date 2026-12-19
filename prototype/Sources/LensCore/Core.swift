@@ -20,7 +20,9 @@ public struct Counts: Equatable, Sendable {
         let n = Double(total), z = 1.95996398454, zz = z*z
         let d = 1+zz/n, mid = (p+zz/(2*n))/d
         let half = z * sqrt(p*(1-p)/n+zz/(4*n*n))/d
-        return max(0,min(1,mid-half))...max(0,min(1,mid+half))
+        let lower = correct == 0 ? 0 : max(0, min(1, mid - half))
+        let upper = correct == total ? 1 : max(0, min(1, mid + half))
+        return lower...upper
     }
 }
 public func percentagePointChange(previous: Counts, current: Counts) -> Double? {

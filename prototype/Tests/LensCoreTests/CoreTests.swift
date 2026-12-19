@@ -17,6 +17,10 @@ struct CoreTests {
     #expect(Counts(0, 0)!.wilson95 == nil)
     #expect(abs(Counts(0, 10)!.wilson95!.lowerBound - 0) <= 1e-9)
     #expect(abs(Counts(10, 10)!.wilson95!.upperBound - 1) <= 1e-9)
+    #expect(Counts(0, 10)!.wilson95!.lowerBound == 0)
+    #expect(Counts(10, 10)!.wilson95!.upperBound == 1)
+    #expect(Counts(0, 20)!.wilson95!.lowerBound == 0)
+    #expect(Counts(20, 20)!.wilson95!.upperBound == 1)
   }
   @Test func testDelta() {
     #expect(
@@ -105,6 +109,35 @@ struct CoreTests {
     let invalid = interventionAssessment(recall: Counts(1, 1)!, practice: Counts(1, 1)!, minimumRecall: 0)
     #expect(invalid.intervention == .gatherEvidence)
     #expect(invalid.recall == .notEvaluated && invalid.practice == .notEvaluated)
+    #expect(invalid.reasons.count == 1)
+
+    let invalidPolicies: [(Int, Int, Double, Double)] = [
+      (30, 0, 0.85, 0.70),
+      (-1, 20, 0.85, 0.70),
+      (30, -1, 0.85, 0.70),
+      (30, 20, -0.01, 0.70),
+      (30, 20, 1.01, 0.70),
+      (30, 20, .nan, 0.70),
+      (30, 20, 0.85, .infinity),
+      (30, 20, 0.85, -.infinity),
+    ]
+    for (minRecall, minPractice, recallTarget, practiceTarget) in invalidPolicies {
+      let result = interventionAssessment(
+        recall: Counts(30, 30)!, practice: Counts(20, 20)!,
+        minimumRecall: minRecall, minimumPractice: minPractice,
+        recallTarget: recallTarget, practiceTarget: practiceTarget)
+      #expect(result.intervention == .gatherEvidence)
+      #expect(result.recall == .notEvaluated && result.practice == .notEvaluated)
+      #expect(result.reasons.count == 1)
+    }
+
+    // Exact endpoint bounds prevent 100% observed accuracy from reading as below a 100% target.
+    let perfectAtUnitTarget = interventionAssessment(
+      recall: Counts(30, 30)!, practice: Counts(20, 20)!,
+      recallTarget: 0.85, practiceTarget: 1.0)
+    #expect(perfectAtUnitTarget.recall == .atOrAboveTarget)
+    #expect(perfectAtUnitTarget.practice == .uncertain)
+    #expect(perfectAtUnitTarget.intervention == .investigateMixedEvidence)
   }
 
   @Test func testBenchmarkExclusions() {
@@ -229,6 +262,23 @@ struct CoreTests {
     #expect(
       try plan(days: [Day(index: 0, capacity: 10, reserved: 20, rest: true)], tasks: []).warnings
         .count == 2)
+    let validDay = [Day(index: 0, capacity: 60)]
+    let invalidPlans: [([Day], [Task])] = [
+      ([Day(index: -1, capacity: 60)], []),
+      ([Day(index: 0, capacity: 60, reserved: -1)], []),
+      (validDay, [
+        Task(id: "dup", minutes: 20, earliest: 0, deadline: 0, priority: 1),
+        Task(id: "dup", minutes: 10, earliest: 0, deadline: 0, priority: 1),
+      ]),
+      (validDay, [Task(id: "", minutes: 20, earliest: 0, deadline: 0, priority: 1)]),
+      (validDay, [Task(id: "zero", minutes: 0, earliest: 0, deadline: 0, priority: 1)]),
+      (validDay, [Task(id: "neg", minutes: -5, earliest: 0, deadline: 0, priority: 1)]),
+      (validDay, [Task(id: "early", minutes: 20, earliest: -1, deadline: 0, priority: 1)]),
+      (validDay, [Task(id: "reversed", minutes: 20, earliest: 2, deadline: 1, priority: 1)]),
+    ]
+    for (days, tasks) in invalidPlans {
+      #expect(throws: PlanError.invalidInput) { try plan(days: days, tasks: tasks) }
+    }
   }
   @Test func test120DayCapacityAndConservation() throws {
     let days = (0..<120).map {

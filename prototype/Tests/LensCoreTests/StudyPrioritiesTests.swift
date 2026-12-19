@@ -18,6 +18,17 @@ struct StudyPrioritiesTests {
     #expect(kinds["maintain"] == .maintain)
     #expect(kinds["mixed"] == .reviewMixedEvidence)
     #expect(kinds["thin"] == .gatherEvidence)
+
+    let byID = Dictionary(uniqueKeysWithValues: priorities.map { ($0.id, $0) })
+    #expect(byID["application"]?.reasons.first?.contains("clearly classified") == true)
+    #expect(byID["mixed"]?.reasons.first?.contains("entirely below its example target") == true)
+    #expect(byID["mixed"]?.reasons.first?.contains("uncertain") == true)
+
+    let purelyUncertain = try studyPriorities(
+      areas: [StudyArea(id: "borderline", recall: Counts(26, 30)!, practice: Counts(19, 20)!)],
+      unplaced: [])
+    #expect(purelyUncertain.first?.kind == .reviewMixedEvidence)
+    #expect(purelyUncertain.first?.reasons.first?.contains("none lies entirely below") == true)
   }
 
   @Test func testMissingEvidenceIsNotRankedAsWeakness() throws {
@@ -96,5 +107,27 @@ struct StudyPrioritiesTests {
     let priorities = try studyPriorities(areas: [], unplaced: accepted.unplaced)
     #expect(priorities.map(\.id) == ["Passage drills"])
     #expect(priorities.map(\.kind) == [.unplacedWork])
+  }
+
+  @Test func previewShortfallFlowsIntoPrioritiesAndConservesMinutes() throws {
+    let days = [Day(index: 3, capacity: 100, reserved: 60)]
+    let commitments = [StudyCommitment(id: "review", day: 3, minutes: 60, kind: .review)]
+    let tasks = [Task(id: "Chapter remaining", minutes: 40, earliest: 3, deadline: 3, priority: 1)]
+    let accepted = try plan(days: days, tasks: tasks)
+    let preview = try previewStudyDayChange(
+      days: days, tasks: tasks, accepted: accepted, commitments: commitments,
+      change: StudyDayChange(day: 3, capacity: 75))
+
+    let placed = preview.proposed.allocations.reduce(0) { $0 + $1.minutes }
+    let unplaced = preview.proposed.unplaced.reduce(0) { $0 + $1.minutes }
+    #expect(placed == 15 && unplaced == 25)
+
+    let priorities = try studyPriorities(
+      areas: [StudyArea(id: "application", recall: Counts(470, 500)!, practice: Counts(26, 50)!)],
+      unplaced: preview.proposed.unplaced)
+    #expect(priorities.map(\.kind) == [.unplacedWork, .reviewWeakArea])
+    #expect(priorities.first?.id == "Chapter remaining")
+    #expect(priorities.first?.reasons.first?.contains("25 minutes") == true)
+    #expect(priorities.first?.reasons.last?.contains("not proof") == true)
   }
 }
