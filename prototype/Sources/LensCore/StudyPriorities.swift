@@ -55,10 +55,14 @@ public func studyPriorities(areas: [StudyArea], unplaced: [Remainder]) throws ->
             summary = "At least one component has fewer attempts than its minimum; collect more practice before judging this area."
         case .investigateFoundation, .applicationPractice, .recallSupport:
             kind = .reviewWeakArea
-            summary = "At least one component lies entirely below its example target; review this area."
+            summary = "Both components are clearly classified and at least one lies entirely below its example target; review this area."
         case .investigateMixedEvidence:
             kind = .reviewMixedEvidence
-            summary = "Evidence is uncertain or mixed; collect more before changing the plan."
+            if assessment.recall == .belowTarget || assessment.practice == .belowTarget {
+                summary = "One component lies entirely below its example target while the other is uncertain; review the below-target component and gather more evidence for the uncertain one."
+            } else {
+                summary = "At least one component straddles its example target and none lies entirely below it; gather more evidence before changing the plan."
+            }
         case .maintenance:
             kind = .maintain
             summary = "Both components lie at or above their example targets; maintain current practice."
