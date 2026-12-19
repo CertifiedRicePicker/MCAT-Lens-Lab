@@ -41,7 +41,9 @@ func makeLoopbackTransport(
     maxResponseBytes: Int,
     makeConfiguration: @escaping @Sendable () -> URLSessionConfiguration
 ) throws -> AnkiAsyncTransport {
-    guard timeout.isFinite, timeout > 0, timeout <= 3600, maxResponseBytes > 0 else {
+    guard timeout.isFinite, timeout > 0, timeout <= 3600, maxResponseBytes > 0,
+          apiKey.map({ !$0.unicodeScalars.contains(where: { $0.value <= 0x1F || $0.value == 0x7F }) }) ?? true
+    else {
         throw AnkiHTTPError.invalidConfiguration
     }
     return { body in

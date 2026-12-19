@@ -137,7 +137,9 @@ private func validateDescribe(_ describe: DescribeWire) throws {
     guard !describe.ankiVersion.isEmpty else { throw AnkiSnapshotError.malformedResponse(.apiDescribe) }
     guard describe.apiMajor == 1 else { throw AnkiSnapshotError.unsupportedAPIVersion(describe.apiMajor) }
     for required in [AnkiMethod.apiDescribe, .collectionGet, .decksList, .decksGetCounts] {
-        guard describe.methods.contains(where: { $0.name == required.rawValue && $0.available }) else {
+        let matches = describe.methods.filter { $0.name == required.rawValue }
+        guard matches.count <= 1 else { throw AnkiSnapshotError.malformedResponse(.apiDescribe) }
+        guard let method = matches.first, method.available else {
             throw AnkiSnapshotError.missingCapability(required.rawValue)
         }
     }
