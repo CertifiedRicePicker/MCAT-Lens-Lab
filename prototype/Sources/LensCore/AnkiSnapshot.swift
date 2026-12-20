@@ -41,8 +41,9 @@ public struct AnkiDeckCounts: Equatable, Sendable {
 }
 
 public struct AnkiSnapshot: Equatable, Sendable {
-    public let profile: String
-    public let session: String
+    // Internal collection identity diagnostics; not public so a UI cannot directly display profile or session IDs.
+    let profile: String
+    let session: String
     public let scheduler: AnkiScheduler
     public let deckID: AnkiEntityID
     public let deckName: String
@@ -53,21 +54,100 @@ public struct AnkiSnapshot: Equatable, Sendable {
     public func age(at now: Date) -> TimeInterval { now.timeIntervalSince(retrievedAt) }
 }
 
-public enum AnkiSnapshotError: Error, Equatable, Sendable {
-    case invalidDeckID
-    case unsupportedAPIVersion(Int)
-    case missingCapability(String)
-    case unsupportedScheduler(String)
-    case malformedResponse(AnkiMethod)
-    case responseIDMismatch(expected: Int, actual: Int?)
-    case apiError(code: Int, message: String)
-    case duplicateDeck(id: String)
-    case missingDeck(id: String)
-    case nonNormalDeck(id: String)
-    case deckIDMismatch(expected: String, actual: String)
-    case negativeCount
-    case staleSession
-    case collectionChanged
+extension AnkiSnapshot: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        "AnkiSnapshot(deckID: \(deckID.rawValue), scheduler: \(scheduler.rawValue), counts: new \(counts.new), learning \(counts.learning), review \(counts.review), total \(counts.total), retrievedAt: \(retrievedAt.timeIntervalSince1970))"
+    }
+    public var debugDescription: String { description }
+}
+
+// Diagnostic detail is internal so raw upstream messages and identifiers are not part of the
+// public error surface. The public error exposes only a fixed UI-safe summary.
+public struct AnkiSnapshotError: Error, Equatable, Sendable {
+    public let summary: String
+    private let diagnostic: Diagnostic
+
+    private enum Diagnostic: Equatable, Sendable {
+        case invalidDeckID
+        case unsupportedAPIVersion(Int)
+        case missingCapability(String)
+        case unsupportedScheduler(String)
+        case malformedResponse(AnkiMethod)
+        case responseIDMismatch(expected: Int, actual: Int?)
+        case apiError(code: Int, message: String)
+        case duplicateDeck(id: String)
+        case missingDeck(id: String)
+        case nonNormalDeck(id: String)
+        case deckIDMismatch(expected: String, actual: String)
+        case negativeCount
+        case staleSession
+        case collectionChanged
+
+        var safeDescription: String {
+            switch self {
+            case .invalidDeckID:
+                return "The deck identifier is invalid."
+            case .unsupportedAPIVersion(let major):
+                return "The AnkiConnect API version is not supported (major \(major))."
+            case .missingCapability:
+                return "A required AnkiConnect capability is unavailable."
+            case .unsupportedScheduler:
+                return "The collection uses an unsupported scheduler."
+            case .malformedResponse(let method):
+                return "The \(method.rawValue) response is malformed."
+            case .responseIDMismatch:
+                return "A response identifier did not match its request."
+            case .apiError(let code, _):
+                return "AnkiConnect returned an API error (code \(code))."
+            case .duplicateDeck:
+                return "The deck list contains duplicate deck identifiers."
+            case .missingDeck:
+                return "The requested deck was not found."
+            case .nonNormalDeck:
+                return "The requested deck is not a normal deck."
+            case .deckIDMismatch:
+                return "The returned deck identifier did not match the request."
+            case .negativeCount:
+                return "The deck counts contained a negative value."
+            case .staleSession:
+                return "The collection session changed during snapshot assembly. Retry the request."
+            case .collectionChanged:
+                return "The collection changed during snapshot assembly. Retry the request."
+            }
+        }
+    }
+
+    private init(_ diagnostic: Diagnostic) {
+        self.diagnostic = diagnostic
+        self.summary = diagnostic.safeDescription
+    }
+
+    static var invalidDeckID: Self { Self(.invalidDeckID) }
+    static func unsupportedAPIVersion(_ major: Int) -> Self { Self(.unsupportedAPIVersion(major)) }
+    static func missingCapability(_ name: String) -> Self { Self(.missingCapability(name)) }
+    static func unsupportedScheduler(_ scheduler: String) -> Self { Self(.unsupportedScheduler(scheduler)) }
+    static func malformedResponse(_ method: AnkiMethod) -> Self { Self(.malformedResponse(method)) }
+    static func responseIDMismatch(expected: Int, actual: Int?) -> Self {
+        Self(.responseIDMismatch(expected: expected, actual: actual))
+    }
+    static func apiError(code: Int, message: String) -> Self {
+        Self(.apiError(code: code, message: message))
+    }
+    static func duplicateDeck(id: String) -> Self { Self(.duplicateDeck(id: id)) }
+    static func missingDeck(id: String) -> Self { Self(.missingDeck(id: id)) }
+    static func nonNormalDeck(id: String) -> Self { Self(.nonNormalDeck(id: id)) }
+    static func deckIDMismatch(expected: String, actual: String) -> Self {
+        Self(.deckIDMismatch(expected: expected, actual: actual))
+    }
+    static var negativeCount: Self { Self(.negativeCount) }
+    static var staleSession: Self { Self(.staleSession) }
+    static var collectionChanged: Self { Self(.collectionChanged) }
+}
+
+extension AnkiSnapshotError: LocalizedError, CustomStringConvertible, CustomDebugStringConvertible {
+    public var errorDescription: String? { summary }
+    public var description: String { summary }
+    public var debugDescription: String { summary }
 }
 
 // Assembles one snapshot with sequential calls, all bound to the initial collection session.

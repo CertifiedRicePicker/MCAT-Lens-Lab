@@ -73,11 +73,37 @@ public enum AnkiReviewHistoryIncompletenessReason: String, Equatable, Sendable {
     case upstreamCursorOmittedRowsDetected
 }
 
+extension AnkiReviewHistoryIncompletenessReason: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        switch self {
+        case .currentDeckMembershipNotHistorical:
+            return "deck membership is current, not historical"
+        case .partialStudyDayWindow:
+            return "the window does not align to study-day boundaries"
+        case .upstreamCursorOmittedRowsDetected:
+            return "the upstream cursor detected omitted rows"
+        }
+    }
+    public var debugDescription: String { description }
+}
+
 // .complete means no detectable incompleteness or selector limitation was found;
 // snapshot consistency is still not established and is always disclosed separately.
 public enum AnkiReviewHistoryStatus: Equatable, Sendable {
     case complete
     case incomplete(reasons: [AnkiReviewHistoryIncompletenessReason])
+}
+
+extension AnkiReviewHistoryStatus: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        switch self {
+        case .complete:
+            return "No detectable retrieval incompleteness; snapshot consistency is not established."
+        case .incomplete(let reasons):
+            return "Incomplete retrieval: \(reasons.map(\.description).joined(separator: "; "))."
+        }
+    }
+    public var debugDescription: String { description }
 }
 
 public enum AnkiReviewHistoryLimitation: String, Equatable, Sendable {
@@ -87,9 +113,37 @@ public enum AnkiReviewHistoryLimitation: String, Equatable, Sendable {
     case deletedCardHistoryUnavailableForCardAndDeckSelectors
 }
 
+extension AnkiReviewHistoryLimitation: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        switch self {
+        case .cursorSnapshotMayOmitRemovedRows:
+            return "Cursor snapshots may omit removed rows."
+        case .snapshotConsistencyNotEstablished:
+            return "Snapshot consistency is not established."
+        case .currentDeckMembershipIsRetroactive:
+            return "Deck membership is current, not historical."
+        case .deletedCardHistoryUnavailableForCardAndDeckSelectors:
+            return "Deleted-card history is unavailable for card and deck selectors."
+        }
+    }
+    public var debugDescription: String { description }
+}
+
 public enum AnkiReviewHistoryStudyDayCoverage: String, Equatable, Sendable {
     case completeStudyDays
     case partialStudyDays
+}
+
+extension AnkiReviewHistoryStudyDayCoverage: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        switch self {
+        case .completeStudyDays:
+            return "The retrieval window aligns to complete study days."
+        case .partialStudyDays:
+            return "The retrieval window covers partial study days."
+        }
+    }
+    public var debugDescription: String { description }
 }
 
 public struct AnkiReviewHistoryDiagnostics: Equatable, Sendable {
@@ -106,8 +160,9 @@ public struct AnkiReviewHistoryResult: Equatable, Sendable {
     public let window: AnkiRecallWindow
     public let dayBoundary: AnkiDayBoundary
     public let studyDayCoverage: AnkiReviewHistoryStudyDayCoverage
-    public let profile: String
-    public let session: String
+    // Internal collection identity diagnostics; not public so a UI cannot directly display profile or session IDs.
+    let profile: String
+    let session: String
     public let scheduler: AnkiScheduler
     // Validated records in upstream page order, including exact duplicates.
     public let records: [AnkiReviewRecord]
@@ -116,12 +171,45 @@ public struct AnkiReviewHistoryResult: Equatable, Sendable {
     public let limitations: [AnkiReviewHistoryLimitation]
 }
 
-public enum AnkiReviewHistoryUnavailableReason: Equatable, Sendable {
-    case collectionUnavailable(message: String)
-    case unsupportedCapability(message: String)
+public extension AnkiReviewHistoryResult {
+    // UI-safe summary. It never includes profile/session identifiers, raw upstream messages,
+    // cursors or review rows, and never claims complete snapshot consistency.
+    var disclosureSummary: String {
+        let statusText: String
+        switch status {
+        case .complete:
+            statusText = "No detectable retrieval incompleteness found."
+        case .incomplete(let reasons):
+            statusText = "Incomplete retrieval: \(reasons.map(\.description).joined(separator: "; "))."
+        }
+        let coverageText = studyDayCoverage.description
+        let limitationText = limitations.map(\.description).joined(separator: " ")
+        return "\(statusText) \(coverageText) \(limitationText) Retrieved \(records.count) records across \(diagnostics.pagesFetched) pages."
+    }
 }
 
-public enum AnkiReviewHistoryFailure: Equatable, Sendable {
+extension AnkiReviewHistoryResult: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String { disclosureSummary }
+    public var debugDescription: String { disclosureSummary }
+}
+
+// Diagnostic detail is internal so raw upstream messages and cursors are not part of the public
+// error surface. The public error exposes only fixed UI-safe summaries.
+enum AnkiReviewHistoryUnavailableReason: Equatable, Sendable {
+    case collectionUnavailable(message: String)
+    case unsupportedCapability(message: String)
+
+    var safeDescription: String {
+        switch self {
+        case .collectionUnavailable:
+            return "The Anki collection is unavailable."
+        case .unsupportedCapability:
+            return "The required review-history capability is unavailable."
+        }
+    }
+}
+
+enum AnkiReviewHistoryFailure: Equatable, Sendable {
     case invalidSelector(String)
     case malformedEnvelope(page: Int?, reason: String)
     case unexpectedResponseID(page: Int?, expected: Int, actual: Int?)
@@ -138,11 +226,82 @@ public enum AnkiReviewHistoryFailure: Equatable, Sendable {
     case pageLimitExceeded(limit: Int)
     case recordLimitExceeded(limit: Int)
     case timeout
+
+    var safeDescription: String {
+        switch self {
+        case .invalidSelector:
+            return "The review-history selector is invalid."
+        case .malformedEnvelope:
+            return "The review-history response envelope is malformed."
+        case .unexpectedResponseID:
+            return "A review-history response identifier did not match its request."
+        case .malformedCollectionResponse:
+            return "The collection response is malformed."
+        case .malformedReviewPage:
+            return "A review-history page is malformed."
+        case .invalidReview:
+            return "A review-history record is malformed."
+        case .conflictingReviewIdentity:
+            return "Conflicting review-history records share the same review identifier."
+        case .staleSession:
+            return "The collection session changed during retrieval. Retry the request."
+        case .staleCursor:
+            return "The review-history cursor changed or expired during retrieval. Retry the request."
+        case .apiError(_, let code, _, _):
+            return "AnkiConnect returned an API error (code \(code))."
+        case .repeatedCursor:
+            return "The upstream cursor repeated; retrieval stopped."
+        case .nonprogressingPage:
+            return "A review-history page did not advance."
+        case .responseTooLarge:
+            return "A review-history response exceeded the configured size limit."
+        case .pageLimitExceeded:
+            return "The review-history page limit was exceeded."
+        case .recordLimitExceeded:
+            return "The review-history record limit was exceeded."
+        case .timeout:
+            return "The review-history request timed out."
+        }
+    }
 }
 
-public enum AnkiReviewHistoryError: Error, Equatable, Sendable {
-    case unavailable(AnkiReviewHistoryUnavailableReason)
-    case failed(AnkiReviewHistoryFailure)
+public struct AnkiReviewHistoryError: Error, Equatable, Sendable {
+    public let summary: String
+    private let diagnostic: Diagnostic
+
+    private enum Diagnostic: Equatable, Sendable {
+        case unavailable(AnkiReviewHistoryUnavailableReason)
+        case failed(AnkiReviewHistoryFailure)
+    }
+
+    private init(diagnostic: Diagnostic, summary: String) {
+        self.diagnostic = diagnostic
+        self.summary = summary
+    }
+
+    static func unavailable(_ reason: AnkiReviewHistoryUnavailableReason) -> Self {
+        Self(diagnostic: .unavailable(reason), summary: reason.safeDescription)
+    }
+
+    static func failed(_ failure: AnkiReviewHistoryFailure) -> Self {
+        Self(diagnostic: .failed(failure), summary: failure.safeDescription)
+    }
+
+    var failurePayload: AnkiReviewHistoryFailure? {
+        if case .failed(let failure) = diagnostic { return failure }
+        return nil
+    }
+
+    var unavailablePayload: AnkiReviewHistoryUnavailableReason? {
+        if case .unavailable(let reason) = diagnostic { return reason }
+        return nil
+    }
+}
+
+extension AnkiReviewHistoryError: LocalizedError, CustomStringConvertible, CustomDebugStringConvertible {
+    public var errorDescription: String? { summary }
+    public var description: String { summary }
+    public var debugDescription: String { summary }
 }
 
 // Retrieves a bounded synthetic review-history snapshot through the injected

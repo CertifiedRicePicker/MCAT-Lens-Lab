@@ -2,13 +2,14 @@
 
 Status: experimental, fixture-only protocol adapter. It performs no live Anki
 request, collection access, persistence, native UI, background polling or
-scheduling work. `AnkiLoopbackTransport` and its live method allowlist are
+scheduling work. The fixed live endpoint and live method allowlist are
 unchanged; `reviews.list` is not enabled through the real transport. This code
 has not been run against a real Anki collection.
 
 Source: `prototype/Sources/LensCore/AnkiReviewHistory.swift`.
-Tests: `prototype/Tests/LensCoreTests/AnkiReviewHistoryTests.swift`.
-Retained evidence: `docs/evidence/anki-03/`.
+Tests: `prototype/Tests/LensCoreTests/AnkiReviewHistoryTests.swift`,
+`prototype/Tests/LensCoreTests/AnkiLoopbackQualificationTests.swift`.
+Retained evidence: `docs/evidence/anki-03/` and `docs/evidence/anki-04/`.
 
 ## 1. Verified upstream identities
 
@@ -97,17 +98,18 @@ object `data` with required `type` and optional object `details` and boolean
 `retryable`. Codes `1001...1016` require `data.type`; when a code is known its
 `data.type` must match the pinned mapping.
 
-Classification:
+Classification (internal diagnostic classification; the public
+`AnkiReviewHistoryError` is a struct exposing only a fixed safe `summary` and
+`localizedDescription`, with raw upstream messages/cursors kept internal):
 
-- `1004 collectionUnavailable` and `1006 unsupportedCapability` throw
-  `AnkiReviewHistoryError.unavailable`.
-- `1005 staleSession`, `1014 staleCursor` and all other API errors throw
-  `.failed(.staleSession)`, `.failed(.staleCursor)` or `.failed(.apiError)`.
-- Malformed envelopes, response ID mismatches and malformed payloads throw
-  `.failed(.malformedEnvelope)`, `.failed(.unexpectedResponseID)` or the
-  matching malformed collection/page/review failure.
+- `1004 collectionUnavailable` and `1006 unsupportedCapability` map to the
+  unavailable diagnostic.
+- `1005 staleSession`, `1014 staleCursor` and all other API errors map to
+  stale-session, stale-cursor or API-error diagnostics.
+- Malformed envelopes, response ID mismatches and malformed payloads map to the
+  matching malformed collection/page/review diagnostic.
 - `CancellationError` and arbitrary injected transport errors propagate
-  unchanged. Timeout is `.failed(.timeout)`.
+  unchanged. Timeout maps to the timeout diagnostic.
 - No failure returns a partial result.
 
 ## 4. Pagination, session and limits
@@ -131,16 +133,20 @@ Default policy (`AnkiReviewHistoryPolicy.standard`):
 | `pageSize` | 1,000 | Pinned upstream maximum. |
 | `maxPages` | 1,000 | 1,000 pages of 1,000 rows match the snapshot cap. |
 | `maxRecords` | 1,000,000 | Pinned snapshot ID capacity. |
-| `maxResponseBytes` | 4 MiB | Generous for 1,000 review records while bounding each response. |
-| `maxElapsed` | 60 s | Well below the 600 s cursor lifetime. |
+| `maxResponseBytes` | 4 MiB | Generous for 1,000 review records (measured pages are about 267-276 KB, ~15x headroom) while bounding each response. |
+| `maxElapsed` | 60 s | Well below the 600 s cursor lifetime and above the measured 140,000-record retrieval time (4.94 s); see evidence for the 1,000,000-record extrapolation caveat. |
 
 Initialization rejects bounds outside these ranges and deadlines over 600
-seconds. The byte cap is checked after the injected transport returns `Data`;
-a transport can allocate a response before the adapter can reject its size. The
-whole-operation deadline races the retrieval and returns `.failed(.timeout)`
-(or propagates cancellation) without waiting for an uncooperative transport
-task; cancellation is requested best-effort, and such a transport task can keep
-running in the background if it ignores cancellation.
+seconds. The adapter byte cap is checked after the injected transport returns
+`Data`; a transport can allocate a response before the adapter can reject its
+size. The production loopback transport enforces its own configured cap during
+receipt and was synthetically qualified on macOS (see `docs/evidence/anki-04/`);
+its public default cap is 1 MiB, while this adapter default is 4 MiB, so future
+live integration must select compatible caps. The whole-operation deadline
+races the retrieval and returns `.failed(.timeout)` (or propagates cancellation)
+without waiting for an uncooperative transport task; cancellation is requested
+best-effort, and such a transport task can keep running in the background if it
+ignores cancellation.
 
 ## 5. Selectors, status and analytics mapping
 
@@ -175,6 +181,16 @@ The result exposes:
 - validated `records` (upstream page order, including exact duplicates),
   diagnostics and the accepted `AnkiObservedRecallReport`.
 
+Collection `profile` and `session` values are internal diagnostics and are not
+public result properties. For future UI integration, `disclosureSummary` and
+standard string descriptions provide UI-safe text that never echoes raw
+upstream messages, cursors, profile/session identifiers, or review rows, and
+always state the snapshot limitations rather than claiming complete snapshot
+consistency. `AnkiReviewHistoryError` and `AnkiSnapshotError` are public
+structs exposing only fixed safe `summary`/localized/string descriptions; raw
+upstream messages, cursors and diagnostic payloads are internal. `AnkiHTTPError`
+uses the same fixed safe description pattern.
+
 Each decoded row maps into the existing `AnkiReviewRecord`. The accepted
 `aggregateAnkiObservedRecall` applies window-first semantics (half-open
 `[start, end)` in epoch milliseconds), card scope, first-per-card-per-study-day
@@ -208,6 +224,21 @@ persistence is added.
   epochs. At extreme far-future IDs the pinned Python float timestamp rendering
   can round differently, in which case the adapter conservatively rejects the
   record instead of substituting a timestamp.
+- macOS loopback qualification verifies redirect decline, the hardened empty
+  proxy dictionary, fixed literal loopback destination, cancellation/timeout
+  connection cleanup, receipt-time response caps and partial/stalled/oversized
+  responses. It does not change system proxy settings or test a live Anki
+  listener; Linux proxy isolation remains unestablished.
+- The duplicated integer study-day helper (`studyDayIndex`/`floorDiv`) is
+  identical in `AnkiObservedRecall.swift` and `AnkiReviewHistory.swift`. Existing
+  spring-forward and repeated fall-back-hour tests, plus adapter boundary
+  coverage for both the 23-hour spring-forward and 25-hour fall-back days, show
+  no consequential DST defect; consolidation is deferred to consolidated review.
+- The 1,000,000-record default ceiling is a safety bound. A 140,000-record
+  synthetic history retrieves in 4.94 s; linear extrapolation to 1,000,000
+  records is about 35 s with ~2.4 GB conservative two-live-result process RSS,
+  which leaves limited fanless thermal margin under the 60 s deadline. Decode
+  cost dominates (~98.9% of retrieval) and was not optimized.
 - Live compatibility with a running Anki instance and the distributed add-on
   remains unverified.
 
@@ -231,3 +262,13 @@ Environment: Swift 6.4.4, arm64, macOS 27.4. All fixtures are synthetic.
 Evidence logs in `docs/evidence/anki-03/` were sanitized for paths and terminal
 formatting as described in the evidence manifest. No raw unsanitized log is
 tracked.
+
+ANKI-04 synthetic macOS qualification (base main
+`135c09519379865571d3e66e8f44ecd1f61c39f4`): baseline 167 tests in 10 suites;
+final 182 tests in 11 suites; focused loopback qualification 11 tests in 1
+suite. A 7,000-card benchmark reproduced the retained FNV-1a fixture hash
+`0c309725027a3eb9` (retrieval ~965-969 ms, aggregation ~10.7 ms, max RSS
+76.3 MB); a 35,000-card/140,000-record benchmark retrieved in 4.94 s with
+aggregation 54.9 ms and max RSS 338.6 MB. See `docs/evidence/anki-04/README.md`
+for commands, sanitized logs and limitations. Logs in `docs/evidence/anki-04/`
+use the same sanitization and retain no raw paths or terminal escapes.

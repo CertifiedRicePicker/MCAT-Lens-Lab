@@ -21,6 +21,34 @@ public enum AnkiHTTPError: Error, Equatable, Sendable {
     case responseTooLarge
 }
 
+extension AnkiHTTPError: LocalizedError, CustomStringConvertible, CustomDebugStringConvertible {
+    public var errorDescription: String? { safeDescription }
+    public var description: String { safeDescription }
+    public var debugDescription: String { safeDescription }
+    private var safeDescription: String {
+        switch self {
+        case .invalidConfiguration:
+            return "The Anki loopback transport configuration is invalid."
+        case .invalidRPCRequest:
+            return "The Anki RPC request is invalid."
+        case .disallowedMethod:
+            return "The Anki RPC method is not allowlisted."
+        case .transportFailure:
+            return "The Anki loopback request failed."
+        case .timeout:
+            return "The Anki loopback request timed out."
+        case .authenticationFailed:
+            return "The Anki loopback endpoint rejected authentication."
+        case .httpStatus(let status):
+            return "The Anki loopback endpoint returned HTTP status \(status)."
+        case .redirectRejected:
+            return "The Anki loopback endpoint returned a redirect; redirects are not allowed."
+        case .responseTooLarge:
+            return "The Anki loopback response exceeded the configured size limit."
+        }
+    }
+}
+
 // Returns a transport bound to the loopback endpoint. Each call is one POST with no retries.
 // `timeout` is an absolute deadline for the whole exchange. Redirects are declined, the response body is
 // capped at `maxResponseBytes`, and cancelling the calling task cancels the underlying URLSession task.
@@ -34,22 +62,26 @@ public func ankiLoopbackTransport(
         makeConfiguration: hardenedLoopbackConfiguration)
 }
 
-// Internal seam: tests inject a URLProtocol fixture through makeConfiguration. Production callers cannot.
+// Internal seam: tests inject a URLProtocol fixture through makeConfiguration or a
+// controlled synthetic loopback listener through endpoint. Production callers use
+// the fixed public endpoint and cannot pass either hook.
 func makeLoopbackTransport(
     apiKey: String?,
     timeout: TimeInterval,
     maxResponseBytes: Int,
+    endpoint: URL = AnkiLoopbackEndpoint.url,
     makeConfiguration: @escaping @Sendable () -> URLSessionConfiguration
 ) throws -> AnkiAsyncTransport {
     guard timeout.isFinite, timeout > 0, timeout <= 3600, maxResponseBytes > 0,
-          apiKey.map({ !$0.unicodeScalars.contains(where: { $0.value <= 0x1F || $0.value == 0x7F }) }) ?? true
+          apiKey.map({ !$0.unicodeScalars.contains(where: { $0.value <= 0x1F || $0.value == 0x7F }) }) ?? true,
+          isAllowedLoopbackFixtureEndpoint(endpoint)
     else {
         throw AnkiHTTPError.invalidConfiguration
     }
     return { body in
         let envelope = try canonicalEnvelope(body)
 
-        var request = URLRequest(url: AnkiLoopbackEndpoint.url, timeoutInterval: timeout)
+        var request = URLRequest(url: endpoint, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let apiKey, !apiKey.isEmpty {
@@ -72,6 +104,22 @@ func makeLoopbackTransport(
             return data
         }
     }
+}
+
+// The fixture seam must stay on literal IPv4 loopback HTTP /api/v1 with an
+// explicit port and no credentials, query or fragment.
+private func isAllowedLoopbackFixtureEndpoint(_ endpoint: URL) -> Bool {
+    guard let components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
+        return false
+    }
+    guard let port = components.port, (1...65535).contains(port) else { return false }
+    return components.scheme == "http"
+        && components.host == "127.0.0.1"
+        && components.percentEncodedPath == "/api/v1"
+        && components.user == nil
+        && components.password == nil
+        && components.percentEncodedQuery == nil
+        && components.fragment == nil
 }
 
 func hardenedLoopbackConfiguration() -> URLSessionConfiguration {
