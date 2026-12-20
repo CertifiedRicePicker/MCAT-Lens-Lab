@@ -264,10 +264,12 @@ let demoDay = AnkiDayBoundary(rolloverHour: 0, timeZoneIdentifier: "UTC")!
 let demoRecall = try await retrieveAnkiReviewHistory(
     selector: .cards([AnkiEntityID("101")!, AnkiEntityID("202")!, AnkiEntityID("303")!]),
     window: demoWindow, dayBoundary: demoDay, transport: demoTransport)
+let demoResolvedScope = resolveAnkiDeckScope(selection: demoState.confirmed, catalog: demoState.catalog)
 let demoBinding = AnkiRecallScopeBinding(
     confirmedRevision: demoState.confirmedRevision,
     catalogRevision: demoState.catalogRevision,
-    cardIDs: [101, 202, 303])
+    cardIDs: [101, 202, 303],
+    mcatDeckIDs: Set(demoResolvedScope.countedMCATDecks))
 let demoReport = assembleAnkiDeckDashboard(
     state: demoState, snapshots: demoSnapshots,
     recall: .retrieved(result: demoRecall, retrievedAt: demoTime, binding: demoBinding),

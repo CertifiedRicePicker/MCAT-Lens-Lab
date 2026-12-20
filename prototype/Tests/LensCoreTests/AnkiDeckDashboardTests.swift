@@ -203,6 +203,18 @@ private func retrieveRecall(
 private let mcatCardSelector = AnkiReviewHistorySelector.cards([eid("101"), eid("202")])
 private let mcatCardIDs: Set<Int64> = [101, 202]
 
+private func scopeBinding(
+  for state: AnkiDeckSelectionState,
+  cardIDs: Set<Int64> = mcatCardIDs
+) -> AnkiRecallScopeBinding {
+  let resolved = resolveAnkiDeckScope(selection: state.confirmed, catalog: state.catalog)
+  return AnkiRecallScopeBinding(
+    confirmedRevision: state.confirmedRevision,
+    catalogRevision: state.catalogRevision,
+    cardIDs: cardIDs,
+    mcatDeckIDs: Set(resolved.countedMCATDecks))
+}
+
 // MARK: - Tests
 
 struct AnkiDeckDashboardTests {
@@ -463,9 +475,15 @@ struct AnkiDeckDashboardTests {
     // The card membership change is respected: parent now covers only CARS (0 cards),
     // while the moved deck is a separate counted MCAT deck (54 cards).
     let movedSnapshots: [AnkiEntityID: AnkiDeckSnapshotState] = [
-      mcatParent.id: AnkiDeckSnapshotState(snapshot: snapshot("1700000000100", mcatParent.name, counts(0, 0, 0, 0))),
-      movedBiology.id: AnkiDeckSnapshotState(snapshot: snapshot("1700000000101", movedBiology.name, counts(12, 4, 38, 54))),
-      mcatCARS.id: AnkiDeckSnapshotState(snapshot: snapshot("1700000000102", mcatCARS.name, counts(0, 0, 0, 0))),
+      mcatParent.id: AnkiDeckSnapshotState(
+        snapshot: snapshot("1700000000100", mcatParent.name, counts(0, 0, 0, 0)),
+        catalogRevision: hierarchyState.catalogRevision),
+      movedBiology.id: AnkiDeckSnapshotState(
+        snapshot: snapshot("1700000000101", movedBiology.name, counts(12, 4, 38, 54)),
+        catalogRevision: hierarchyState.catalogRevision),
+      mcatCARS.id: AnkiDeckSnapshotState(
+        snapshot: snapshot("1700000000102", mcatCARS.name, counts(0, 0, 0, 0)),
+        catalogRevision: hierarchyState.catalogRevision),
     ]
     let afterMoveReport = assembleAnkiDeckDashboard(
       state: hierarchyState, snapshots: movedSnapshots, now: fixedNow)
@@ -496,8 +514,16 @@ struct AnkiDeckDashboardTests {
     #expect(state.confirmedClassification(for: mcatBiology.id) == .mcat)
     #expect(state.confirmedClassification(for: universityOrganic.id) == .otherActive)
 
-    var snapshots = fixtureSnapshots
-    snapshots[newDeck.id] = AnkiDeckSnapshotState(snapshot: snapshot("1700000000205", newDeck.name, counts(7, 1, 12, 20)))
+    let revision = state.catalogRevision
+    var snapshots = fixtureSnapshots.mapValues {
+      AnkiDeckSnapshotState(
+        snapshot: $0.snapshot,
+        failureSummary: $0.failureSummary,
+        catalogRevision: revision)
+    }
+    snapshots[newDeck.id] = AnkiDeckSnapshotState(
+      snapshot: snapshot("1700000000205", newDeck.name, counts(7, 1, 12, 20)),
+      catalogRevision: revision)
     let report = assembleAnkiDeckDashboard(state: state, snapshots: snapshots, now: fixedNow)
     #expect(report.rows.contains { $0.deckID == mcatCARS.id } == false)
     #expect(report.mcatCardScope.countedDeckIDs == [mcatBiology.id])
@@ -550,7 +576,8 @@ struct AnkiDeckDashboardTests {
         AnkiSnapshot(
           profile: "Main", session: "sess-B", scheduler: .sm2,
           deckID: $0.deckID, deckName: $0.deckName, counts: $0.counts, retrievedAt: $0.retrievedAt)
-      }, failureSummary: entry.value.failureSummary))
+      }, failureSummary: entry.value.failureSummary,
+         catalogRevision: state.catalogRevision))
     })
     let reconfirmed = assembleAnkiDeckDashboard(
       state: state, snapshots: freshSnapshots, now: fixedNow)
@@ -658,10 +685,7 @@ struct AnkiDeckDashboardTests {
       (mcatChem, .mcat),
     ])
     let (result, transport) = try await retrieveRecall(selector: mcatCardSelector)
-    let binding = AnkiRecallScopeBinding(
-      confirmedRevision: state.confirmedRevision,
-      catalogRevision: state.catalogRevision,
-      cardIDs: mcatCardIDs)
+    let binding = scopeBinding(for: state)
     let report = assembleAnkiDeckDashboard(
       state: state, snapshots: fixtureSnapshots,
       recall: .retrieved(result: result, retrievedAt: fixedNow, binding: binding),
@@ -750,10 +774,7 @@ struct AnkiDeckDashboardTests {
       (mcatCARS, .mcat),
       (mcatChem, .mcat),
     ])
-    let binding = AnkiRecallScopeBinding(
-      confirmedRevision: state.confirmedRevision,
-      catalogRevision: state.catalogRevision,
-      cardIDs: mcatCardIDs)
+    let binding = scopeBinding(for: state)
 
     // Partial study-day window marks retrieval incomplete while keeping explicit limits.
     let (partialResult, _) = try await retrieveRecall(selector: mcatCardSelector, window: partialWindow)
@@ -870,6 +891,311 @@ struct AnkiDeckDashboardTests {
       return
     }
     #expect(catalogReason.contains("Deck selection or catalog changed"))
+  }
+
+  @Test func movedChildAndCatalogChangesEvictIncompatibleSnapshots() throws {
+    var state = try confirmedState([
+      (mcatParent, .mcat),
+      (mcatBiology, .mcat),
+    ], decks: [mcatParent, mcatBiology])
+    let initialSnapshots: [AnkiEntityID: AnkiDeckSnapshotState] = [
+      mcatParent.id: AnkiDeckSnapshotState(
+        snapshot: snapshot("1700000000100", mcatParent.name, counts(18, 4, 57, 79))),
+      mcatBiology.id: AnkiDeckSnapshotState(
+        snapshot: snapshot("1700000000101", mcatBiology.name, counts(12, 4, 38, 54))),
+    ]
+    let before = assembleAnkiDeckDashboard(state: state, snapshots: initialSnapshots, now: fixedNow)
+    #expect(before.resolvedScope.countedMCATDecks == [mcatParent.id])
+    #expect(before.mcatCardScope.freshCounts == counts(18, 4, 57, 79))
+
+    let movedBiology = deck("1700000000101", "University::Biology")
+    state.reconcile(with: try AnkiDeckCatalog(identity: catalogIdentity, decks: [mcatParent, movedBiology]))
+    let movedRevision = state.catalogRevision
+    #expect(movedRevision == 1)
+    #expect(state.confirmedClassification(for: mcatBiology.id) == .mcat)
+
+    // Reusing pre-move snapshots is rejected instead of summing old and new coverage.
+    let retained = assembleAnkiDeckDashboard(state: state, snapshots: initialSnapshots, now: fixedNow)
+    #expect(retained.resolvedScope.countedMCATDecks == [mcatParent.id, mcatBiology.id])
+    #expect(retained.mcatCardScope.freshCounts == nil)
+    #expect(retained.mcatCardScope.lastKnownCounts == nil)
+    #expect(retained.mcatCardScope.unavailableDeckIDs == [mcatParent.id, mcatBiology.id])
+    #expect(retained.rows.first { $0.deckID == mcatParent.id }?.freshness == .unavailable(reason: "Snapshot belongs to a different deck catalog revision."))
+
+    var mixed = initialSnapshots
+    mixed[mcatBiology.id] = AnkiDeckSnapshotState(
+      snapshot: snapshot("1700000000101", movedBiology.name, counts(12, 4, 38, 54)),
+      catalogRevision: movedRevision)
+    let onlyChild = assembleAnkiDeckDashboard(state: state, snapshots: mixed, now: fixedNow)
+    #expect(onlyChild.mcatCardScope.freshCounts == nil)
+    #expect(onlyChild.mcatCardScope.freshDeckIDs == [mcatBiology.id])
+    #expect(onlyChild.mcatCardScope.unavailableDeckIDs == [mcatParent.id])
+    #expect(onlyChild.mcatCardScope.lastKnownCounts == counts(12, 4, 38, 54))
+    #expect(onlyChild.mcatCardScope.lastKnownIsPartial)
+    #expect(!onlyChild.mcatCardScope.isComplete)
+
+    // An old-revision snapshot and its failure summary are both evicted.
+    mixed[mcatParent.id] = AnkiDeckSnapshotState(
+      snapshot: snapshot("1700000000100", mcatParent.name, counts(18, 4, 57, 79)),
+      failureSummary: "Synthetic failure from the old catalog.",
+      catalogRevision: 0)
+    let oldRevisionFailed = assembleAnkiDeckDashboard(state: state, snapshots: mixed, now: fixedNow)
+    #expect(oldRevisionFailed.mcatCardScope.lastKnownCounts == counts(12, 4, 38, 54))
+    #expect(oldRevisionFailed.mcatCardScope.lastKnownIsPartial)
+    let oldParentRow = oldRevisionFailed.rows.first { $0.deckID == mcatParent.id }
+    #expect(oldParentRow?.freshness == .unavailable(reason: "Snapshot belongs to a different deck catalog revision."))
+    #expect(oldParentRow?.failureSummary == nil)
+    #expect(oldParentRow?.counts == nil)
+
+    // A current-revision parent failure keeps the child subtotal explicitly partial.
+    mixed[mcatParent.id] = AnkiDeckSnapshotState(
+      failureSummary: "Synthetic Anki RPC error.",
+      catalogRevision: movedRevision)
+    let parentFailed = assembleAnkiDeckDashboard(state: state, snapshots: mixed, now: fixedNow)
+    #expect(parentFailed.mcatCardScope.freshCounts == nil)
+    #expect(parentFailed.mcatCardScope.lastKnownCounts == counts(12, 4, 38, 54))
+    #expect(parentFailed.mcatCardScope.lastKnownIsPartial)
+    #expect(parentFailed.mcatCardScope.lastKnownIncludesStale == false)
+    #expect(parentFailed.mcatCardScope.unavailableDeckIDs == [mcatParent.id])
+
+    // Recovery with both current-revision snapshots conserves the 79-card inventory.
+    mixed[mcatParent.id] = AnkiDeckSnapshotState(
+      snapshot: snapshot("1700000000100", mcatParent.name, counts(6, 0, 19, 25)),
+      catalogRevision: movedRevision)
+    let recovered = assembleAnkiDeckDashboard(state: state, snapshots: mixed, now: fixedNow)
+    #expect(recovered.mcatCardScope.freshCounts == counts(18, 4, 57, 79))
+    #expect(recovered.mcatCardScope.isComplete)
+
+    // Deleting a nested deck also changes coverage and evicts prior snapshots.
+    state.reconcile(with: try AnkiDeckCatalog(identity: catalogIdentity, decks: [mcatParent]))
+    let deletedRevision = state.catalogRevision
+    #expect(deletedRevision == movedRevision + 1)
+    let retainedAfterDelete = assembleAnkiDeckDashboard(state: state, snapshots: mixed, now: fixedNow)
+    #expect(retainedAfterDelete.mcatCardScope.countedDeckIDs == [mcatParent.id])
+    #expect(retainedAfterDelete.mcatCardScope.freshCounts == nil)
+    #expect(retainedAfterDelete.mcatCardScope.lastKnownCounts == nil)
+    #expect(retainedAfterDelete.mcatCardScope.unavailableDeckIDs == [mcatParent.id])
+  }
+
+  @Test func movedChildUnderAnotherSelectedAncestorDoesNotDoubleCount() throws {
+    let otherParent = deck("1700000000200", "University::Sciences")
+    var state = try confirmedState([
+      (mcatParent, .mcat),
+      (mcatBiology, .mcat),
+      (otherParent, .mcat),
+    ], decks: [mcatParent, mcatBiology, otherParent])
+    let beforeSnapshots: [AnkiEntityID: AnkiDeckSnapshotState] = [
+      mcatParent.id: AnkiDeckSnapshotState(
+        snapshot: snapshot("1700000000100", mcatParent.name, counts(18, 4, 57, 79))),
+      mcatBiology.id: AnkiDeckSnapshotState(
+        snapshot: snapshot("1700000000101", mcatBiology.name, counts(12, 4, 38, 54))),
+      otherParent.id: AnkiDeckSnapshotState(
+        snapshot: snapshot("1700000000200", otherParent.name, counts(2, 1, 4, 7))),
+    ]
+    let before = assembleAnkiDeckDashboard(state: state, snapshots: beforeSnapshots, now: fixedNow)
+    #expect(before.resolvedScope.countedMCATDecks == [mcatParent.id, otherParent.id])
+    #expect(before.resolvedScope.coveredNestedDecks == [mcatBiology.id])
+    #expect(before.mcatCardScope.freshCounts == counts(20, 5, 61, 86))
+
+    let movedBiology = deck("1700000000101", "University::Sciences::Biology")
+    state.reconcile(with: try AnkiDeckCatalog(
+      identity: catalogIdentity, decks: [mcatParent, otherParent, movedBiology]))
+    let revision = state.catalogRevision
+    #expect(revision == 1)
+    let resolvedAfterMove = resolveAnkiDeckScope(selection: state.confirmed, catalog: state.catalog)
+    #expect(resolvedAfterMove.countedMCATDecks == [mcatParent.id, otherParent.id])
+
+    // Both selected ancestors' old snapshots are incompatible and evicted.
+    let retained = assembleAnkiDeckDashboard(state: state, snapshots: beforeSnapshots, now: fixedNow)
+    #expect(retained.mcatCardScope.freshCounts == nil)
+    #expect(retained.mcatCardScope.lastKnownCounts == nil)
+    #expect(retained.mcatCardScope.unavailableDeckIDs == [mcatParent.id, otherParent.id])
+
+    // The moved child is now covered by its new selected ancestor and is not counted separately.
+    var partial = beforeSnapshots
+    partial[mcatBiology.id] = AnkiDeckSnapshotState(
+      snapshot: snapshot("1700000000101", movedBiology.name, counts(12, 4, 38, 54)),
+      catalogRevision: revision)
+    let onlyChild = assembleAnkiDeckDashboard(state: state, snapshots: partial, now: fixedNow)
+    #expect(onlyChild.resolvedScope.countedMCATDecks == [mcatParent.id, otherParent.id])
+    #expect(onlyChild.resolvedScope.coveredNestedDecks == [mcatBiology.id])
+    #expect(onlyChild.mcatCardScope.freshCounts == nil)
+    #expect(onlyChild.mcatCardScope.lastKnownCounts == nil)
+
+    // One ancestor refreshed is a partial subtotal; the old other ancestor remains excluded.
+    partial[otherParent.id] = AnkiDeckSnapshotState(
+      snapshot: snapshot("1700000000200", otherParent.name, counts(14, 5, 42, 61)),
+      catalogRevision: revision)
+    let oneAncestor = assembleAnkiDeckDashboard(state: state, snapshots: partial, now: fixedNow)
+    #expect(oneAncestor.mcatCardScope.freshCounts == nil)
+    #expect(oneAncestor.mcatCardScope.freshDeckIDs == [otherParent.id])
+    #expect(oneAncestor.mcatCardScope.unavailableDeckIDs == [mcatParent.id])
+    #expect(oneAncestor.mcatCardScope.lastKnownCounts == counts(14, 5, 42, 61))
+    #expect(oneAncestor.mcatCardScope.lastKnownIsPartial)
+
+    // Refreshing both ancestors conserves the same 86-card inventory without double counting.
+    partial[mcatParent.id] = AnkiDeckSnapshotState(
+      snapshot: snapshot("1700000000100", mcatParent.name, counts(6, 0, 19, 25)),
+      catalogRevision: revision)
+    let recovered = assembleAnkiDeckDashboard(state: state, snapshots: partial, now: fixedNow)
+    #expect(recovered.mcatCardScope.countedDeckIDs == [mcatParent.id, otherParent.id])
+    #expect(recovered.mcatCardScope.freshCounts == counts(20, 5, 61, 86))
+    #expect(recovered.mcatCardScope.isComplete)
+  }
+
+  @Test func collectionIdentityInvalidationWithoutNewIdentityClearsState() throws {
+    var state = try confirmedState([
+      (mcatBiology, .mcat),
+      (universityOrganic, .otherActive),
+    ])
+    let existingCatalog = state.catalog
+    let oldConfirmedRevision = state.confirmedRevision
+    let oldCatalogRevision = state.catalogRevision
+    let draftEdit = state.setDraftClassification(.mcat, for: universityOrganic.id)
+    #expect(draftEdit)
+
+    state.invalidateForCollectionIdentityChange()
+    #expect(state.status == .invalidatedCollectionChange)
+    #expect(state.confirmed == nil)
+    #expect(state.draft.isEmpty)
+    #expect(!state.isDrafting)
+    #expect(state.hasUnconfirmedChanges)
+    #expect(state.catalog == existingCatalog)
+    #expect(state.confirmedRevision == oldConfirmedRevision + 1)
+    #expect(state.catalogRevision == oldCatalogRevision + 1)
+
+    let report = assembleAnkiDeckDashboard(state: state, snapshots: fixtureSnapshots, now: fixedNow)
+    #expect(report.state == .invalidatedCollectionChange)
+    #expect(report.mcatCardScope.empty)
+    #expect(report.mcatCardScope.freshCounts == nil)
+    #expect(report.unclassifiedDeckIDs.count == fixtureDecks.count)
+    #expect(report.rows.allSatisfy { $0.role == .unclassified })
+    #expect(report.rows.allSatisfy { row in
+      if case .unavailable = row.freshness { return row.counts == nil }
+      return false
+    })
+
+    // Re-reading the unchanged catalog does not restore selection or clear invalidation.
+    state.reconcile(with: existingCatalog)
+    #expect(state.status == .invalidatedCollectionChange)
+    #expect(state.confirmedRevision == oldConfirmedRevision + 1)
+    #expect(state.catalogRevision == oldCatalogRevision + 1)
+
+    // Explicit reconfirmation still works after a consistent refresh supplies new evidence.
+    state.beginDraft()
+    let reconfirmDraft = state.setDraftClassification(.mcat, for: mcatBiology.id)
+    #expect(reconfirmDraft)
+    let reconfirmed = state.confirmDraft()
+    #expect(reconfirmed)
+    #expect(state.status == .confirmed)
+    #expect(state.confirmedRevision == oldConfirmedRevision + 2)
+  }
+
+  @Test func recallRequiresMatchingEligibleMCATScopeBinding() async throws {
+    let pair = [mcatParent, mcatBiology]
+    let state = try confirmedState([
+      (mcatParent, .mcat),
+      (mcatBiology, .mcat),
+    ], decks: pair)
+    let (result, _) = try await retrieveRecall(selector: mcatCardSelector)
+    let binding = scopeBinding(for: state)
+    #expect(binding.mcatDeckIDs == [mcatParent.id])
+    let availableReport = assembleAnkiDeckDashboard(
+      state: state, snapshots: fixtureSnapshots,
+      recall: .retrieved(result: result, retrievedAt: fixedNow, binding: binding),
+      now: fixedNow)
+    guard case .available(let availableView) = availableReport.recall else {
+      Issue.record("Expected available recall for matching MCAT scope, got \(availableReport.recall)")
+      return
+    }
+    #expect(availableView.report.firstPerCardPerDay.all.passRate == 0.75)
+
+    // Recreated state with the same revisions and selector but no MCAT decks is rejected.
+    let otherOnly = try confirmedState([
+      (mcatParent, .otherActive),
+      (mcatBiology, .otherActive),
+    ], decks: pair)
+    #expect(otherOnly.confirmedRevision == state.confirmedRevision)
+    #expect(otherOnly.catalogRevision == state.catalogRevision)
+    let otherOnlyReport = assembleAnkiDeckDashboard(
+      state: otherOnly, snapshots: fixtureSnapshots,
+      recall: .retrieved(result: result, retrievedAt: fixedNow, binding: binding),
+      now: fixedNow)
+    guard case .outOfDate(let emptyReason, let emptyLast) = otherOnlyReport.recall else {
+      Issue.record("Expected out-of-date recall for zero MCAT decks, got \(otherOnlyReport.recall)")
+      return
+    }
+    #expect(emptyReason.contains("No confirmed MCAT decks"))
+    #expect(emptyLast == nil)
+
+    // A binding without an MCAT deck set cannot validate a nonempty confirmed scope.
+    let unbound = AnkiRecallScopeBinding(
+      confirmedRevision: state.confirmedRevision,
+      catalogRevision: state.catalogRevision,
+      cardIDs: mcatCardIDs)
+    let unboundReport = assembleAnkiDeckDashboard(
+      state: state, snapshots: fixtureSnapshots,
+      recall: .retrieved(result: result, retrievedAt: fixedNow, binding: unbound),
+      now: fixedNow)
+    guard case .outOfDate(let unboundReason, _) = unboundReport.recall else {
+      Issue.record("Expected out-of-date recall for an unbound MCAT scope, got \(unboundReport.recall)")
+      return
+    }
+    #expect(unboundReason.contains("different confirmed MCAT deck scope"))
+
+    // Another nonempty selection at the same revision must not accept this evidence.
+    let differentSelection = try confirmedState([(mcatBiology, .mcat)], decks: pair)
+    #expect(differentSelection.confirmedRevision == state.confirmedRevision)
+    let differentReport = assembleAnkiDeckDashboard(
+      state: differentSelection, snapshots: fixtureSnapshots,
+      recall: .retrieved(result: result, retrievedAt: fixedNow, binding: binding),
+      now: fixedNow)
+    guard case .outOfDate(let scopeReason, _) = differentReport.recall else {
+      Issue.record("Expected out-of-date recall for a different MCAT selection, got \(differentReport.recall)")
+      return
+    }
+    #expect(scopeReason.contains("different confirmed MCAT deck scope"))
+
+    // An excluded overlapping MCAT ancestor leaves an empty eligible MCAT scope.
+    let overlap = try confirmedState([
+      (mcatParent, .mcat),
+      (mcatBiology, .otherActive),
+    ], decks: pair)
+    let overlapBinding = AnkiRecallScopeBinding(
+      confirmedRevision: overlap.confirmedRevision,
+      catalogRevision: overlap.catalogRevision,
+      cardIDs: mcatCardIDs,
+      mcatDeckIDs: [mcatParent.id])
+    let overlapReport = assembleAnkiDeckDashboard(
+      state: overlap, snapshots: fixtureSnapshots,
+      recall: .retrieved(result: result, retrievedAt: fixedNow, binding: overlapBinding),
+      now: fixedNow)
+    guard case .outOfDate(let overlapReason, _) = overlapReport.recall else {
+      Issue.record("Expected out-of-date recall for an excluded overlap, got \(overlapReport.recall)")
+      return
+    }
+    #expect(overlapReason.contains("No confirmed MCAT decks"))
+
+    // A nonempty but incomplete MCAT scope caused by overlap is also unverifiable.
+    let incompleteOverlap = try confirmedState([
+      (mcatParent, .mcat),
+      (mcatBiology, .otherActive),
+      (mcatChem, .mcat),
+    ])
+    let incompleteBinding = AnkiRecallScopeBinding(
+      confirmedRevision: incompleteOverlap.confirmedRevision,
+      catalogRevision: incompleteOverlap.catalogRevision,
+      cardIDs: mcatCardIDs,
+      mcatDeckIDs: [mcatChem.id])
+    let incompleteReport = assembleAnkiDeckDashboard(
+      state: incompleteOverlap, snapshots: fixtureSnapshots,
+      recall: .retrieved(result: result, retrievedAt: fixedNow, binding: incompleteBinding),
+      now: fixedNow)
+    guard case .outOfDate(let incompleteReason, _) = incompleteReport.recall else {
+      Issue.record("Expected out-of-date recall for an incomplete overlap scope, got \(incompleteReport.recall)")
+      return
+    }
+    #expect(incompleteReason.contains("unresolved nested overlap"))
   }
 
   @Test func catalogValidationDeterminismAndReadOnlyBoundary() throws {

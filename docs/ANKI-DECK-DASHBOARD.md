@@ -86,11 +86,18 @@ children, with `mcatCardScope.isComplete == false`.
 - **Profile, session or scheduler change:** confirmed selection, draft and
   notices are invalidated; the status becomes
   `invalidatedProfileOrSessionChange` or `invalidatedSchedulerChange` and
-  reconfirmation is required. Snapshots from the previous identity are treated
-  as unavailable.
+  reconfirmation is required. A consistency failure during a read without a
+  replacement identity uses `invalidatedCollectionChange` and
+  `invalidateForCollectionIdentityChange()`, which clears selections and
+  advances both revisions without inventing an identity. Snapshots from the
+  previous identity are treated as unavailable.
 - **Card movement:** resolved scope uses current deck names/membership and
   snapshots; historical deck membership is not available and is disclosed.
-- Each catalog change increments `catalogRevision`.
+- Each catalog change increments `catalogRevision`. Snapshot states carry the
+  `catalogRevision` under which they were collected; entries from another
+  revision, including retained failure summaries, are evicted as unavailable.
+  A moved or deleted nested deck therefore cannot combine an old parent count
+  with a new child count. Same-catalog stale fallback is unchanged.
 
 ## 5. Snapshot and recall states
 
@@ -100,8 +107,9 @@ Snapshot freshness mirrors the existing native synthetic workload rule:
 - `staleAged(retrievedAt:)` at or after the threshold.
 - `staleRefreshFailed(retrievedAt:summary:)` when a refresh failed but a prior
   snapshot exists; counts remain visible only as stale.
-- `unavailable(reason:)` when no snapshot exists, the deck ID does not match, or
-  the snapshot belongs to another collection identity.
+- `unavailable(reason:)` when no snapshot exists, the deck ID does not match,
+  the snapshot belongs to another collection identity, or its `catalogRevision`
+  does not match the current catalog revision.
 
 Card-scope totals:
 
@@ -118,19 +126,25 @@ Recall evidence is one of:
 - `failed(summary:)` — safe failure text, no numeric output.
 - `outOfDate(reason:lastKnown:)` — evidence is not confirmed, belongs to another
   collection session, its card selector does not match the bound current MCAT
-  card IDs, or the selection/catalog revision changed after retrieval.
+  card IDs, the selection/catalog revision changed after retrieval, no MCAT
+  deck is eligible in the resolved scope, the MCAT scope is incomplete because
+  of a nested overlap, or the evidence is not bound to the resolved counted
+  MCAT deck set.
 - `available(view)` — the accepted report plus disclosure. Freshness is
   `current` or `staleAged`; incomplete retrieval is shown through the disclosure
   status and reasons.
 
 The caller binds evidence with `AnkiRecallScopeBinding(confirmedRevision:
-catalogRevision:cardIDs:)`. The adapter contract requires a `.cards` selector
-covering the current MCAT card IDs; `.allHistory`, a deck selector or a
-different card set is not shown as confirmed MCAT recall. The engine checks the
-selector, revisions and session against the caller-supplied card set, but it
-cannot independently verify that those card IDs belong to the confirmed MCAT
-decks (review history does not carry deck membership). Callers must derive the
-card IDs from current confirmed scope; this is reported as a fixed limitation.
+catalogRevision:cardIDs:mcatDeckIDs:)`. The adapter contract requires a `.cards`
+selector covering the current MCAT card IDs and the resolved counted MCAT deck
+ID set; `.allHistory`, a deck selector, a different card set, an empty or
+overlap-incomplete MCAT scope or a different deck set is not shown as confirmed
+MCAT recall. Matching revisions alone do not establish valid scope. The engine checks the selector,
+revisions, session and resolved MCAT deck set against the caller-supplied
+binding, but it cannot independently verify that those card IDs belong to the
+confirmed MCAT decks (review history does not carry deck membership). Callers
+must derive the card IDs and deck IDs from current confirmed scope; this is
+reported as a fixed limitation.
 
 ## 6. Fixed limitations
 
@@ -151,19 +165,26 @@ Environment: Apple Swift 6.4.4, arm64, macOS 27.4. All fixtures are synthetic.
 - Baseline at Lab main `1e9c06240140d46f583a31f651943b6c21917eb9`:
   `(cd prototype && swift test --disable-xctest -j 4)` -> 182 tests in 11
   suites passed.
-- Candidate: same command -> 194 tests in 12 suites passed (12 new tests in
-  `AnkiDeckDashboardTests`).
-- Focused: `--filter AnkiDeckDashboardTests` -> 12 tests passed.
+- ANKI-05 candidate: same command -> 194 tests in 12 suites passed (12 new
+  tests in `AnkiDeckDashboardTests`).
+- ANKI-05-FIX-01 correction candidate: same command -> 198 tests in 12 suites
+  passed (16 tests in `AnkiDeckDashboardTests`: 12 original plus 4 correction
+  regressions).
+- Focused: `--filter AnkiDeckDashboardTests` -> 16 tests passed.
 
-The new tests cover mixed MCAT/university/ignored/unclassified decks, explicit
+The tests cover mixed MCAT/university/ignored/unclassified decks, explicit
 confirmation, draft cancellation, parent/child same-class counting, mixed-class
 and unclassified nested overlaps, stable identity across rename and hierarchy
-change, current-membership snapshot changes, deleted and newly discovered decks,
-profile/session and scheduler invalidation, empty catalog, zero versus
-unavailable counts, stale and failed snapshots, count overflow, hand-calculated
-recall denominators and sample counts, incomplete and stale recall evidence,
-scope/session/revision mismatch, read-only transport methods and deterministic
-ordering.
+change, catalog revision eviction for moved and deleted decks, collection
+identity invalidation without a replacement identity, current-membership
+snapshot changes, deleted and newly discovered decks, profile/session and
+scheduler invalidation, empty catalog, zero versus unavailable counts, stale
+and failed snapshots, count overflow, hand-calculated recall denominators and
+sample counts, incomplete and stale recall evidence, recall scope binding for
+empty or different MCAT selections, scope/session/revision mismatch, read-only
+transport methods and deterministic ordering.
 
-Retained logs: `docs/evidence/anki-05/baseline-test.log` and
-`docs/evidence/anki-05/final-test.log` (repository-relative sanitized copies).
+Retained logs `docs/evidence/anki-05/baseline-test.log` and
+`docs/evidence/anki-05/final-test.log` are sanitized copies from the original
+ANKI-05 candidate. The ANKI-05-FIX-01 correction results are reported in the
+correction handoff.

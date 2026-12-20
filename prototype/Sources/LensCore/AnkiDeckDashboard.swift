@@ -143,6 +143,8 @@ public enum AnkiDeckSelectionStatus: Equatable, Sendable {
     case confirmed
     case invalidatedProfileOrSessionChange
     case invalidatedSchedulerChange
+    // A collection identity check failed during a read without supplying a new identity.
+    case invalidatedCollectionChange
 }
 
 // In-memory draft and confirmed selection state for one workspace session.
@@ -271,6 +273,20 @@ public struct AnkiDeckSelectionState: Equatable, Sendable {
         }
         draft = draft.filter { newByID[$0.key] != nil }
     }
+
+    // Invalidates the confirmed and draft selections after a collection identity
+    // consistency failure during a read. No replacement identity is fabricated:
+    // the catalog remains unchanged until a consistent refresh establishes one.
+    // Both revisions advance so cached snapshots and recall bindings cannot survive.
+    public mutating func invalidateForCollectionIdentityChange() {
+        catalogChanges = []
+        confirmed = nil
+        draft = [:]
+        isDrafting = false
+        status = .invalidatedCollectionChange
+        confirmedRevision += 1
+        catalogRevision += 1
+    }
 }
 
 public struct AnkiDeckOverlap: Equatable, Sendable {
@@ -395,13 +411,21 @@ public enum AnkiDashboardFreshness: Equatable, Sendable {
 }
 
 // Last snapshot and latest failure summary for one deck. A failure summary must be UI-safe text.
+// `catalogRevision` records the catalog hierarchy under which the snapshot was collected.
+// Snapshots and failures from another revision are incompatible with current coverage and evicted.
 public struct AnkiDeckSnapshotState: Equatable, Sendable {
     public let snapshot: AnkiSnapshot?
     public let failureSummary: String?
+    public let catalogRevision: Int
 
-    public init(snapshot: AnkiSnapshot? = nil, failureSummary: String? = nil) {
+    public init(
+        snapshot: AnkiSnapshot? = nil,
+        failureSummary: String? = nil,
+        catalogRevision: Int = 0
+    ) {
         self.snapshot = snapshot
         self.failureSummary = failureSummary
+        self.catalogRevision = catalogRevision
     }
 }
 
@@ -446,11 +470,19 @@ public struct AnkiRecallScopeBinding: Equatable, Sendable {
     public let confirmedRevision: Int
     public let catalogRevision: Int
     public let cardIDs: Set<Int64>
+    // Resolved counted MCAT deck IDs for the confirmed selection. Must match current scope.
+    public let mcatDeckIDs: Set<AnkiEntityID>
 
-    public init(confirmedRevision: Int, catalogRevision: Int, cardIDs: Set<Int64>) {
+    public init(
+        confirmedRevision: Int,
+        catalogRevision: Int,
+        cardIDs: Set<Int64>,
+        mcatDeckIDs: Set<AnkiEntityID> = []
+    ) {
         self.confirmedRevision = confirmedRevision
         self.catalogRevision = catalogRevision
         self.cardIDs = cardIDs
+        self.mcatDeckIDs = mcatDeckIDs
     }
 }
 
@@ -550,6 +582,7 @@ public func assembleAnkiDeckDashboard(
             deckID: deck.id,
             snapshotState: snapshots[deck.id],
             identity: identity,
+            catalogRevision: state.catalogRevision,
             now: now,
             staleAfter: staleAfter
         )
@@ -613,6 +646,7 @@ public func assembleAnkiDeckDashboard(
         recall: makeRecallReport(
             evidence: recall,
             state: state,
+            resolvedScope: resolved,
             identity: identity,
             now: now,
             staleAfter: staleAfter
@@ -625,11 +659,19 @@ private func snapshotDetails(
     deckID: AnkiEntityID,
     snapshotState: AnkiDeckSnapshotState?,
     identity: AnkiDeckCatalogIdentity,
+    catalogRevision: Int,
     now: Date,
     staleAfter: TimeInterval
 ) -> (freshness: AnkiDashboardFreshness, counts: AnkiDeckCounts?, failureSummary: String?) {
     guard let snapshotState else {
         return (.unavailable(reason: "No snapshot has been retrieved for this deck."), nil, nil)
+    }
+    guard snapshotState.catalogRevision == catalogRevision else {
+        return (
+            .unavailable(reason: "Snapshot belongs to a different deck catalog revision."),
+            nil,
+            nil
+        )
     }
     if let snapshot = snapshotState.snapshot {
         guard snapshot.deckID == deckID else {
@@ -747,6 +789,7 @@ private func addingCounts(_ lhs: AnkiDeckCounts, _ rhs: AnkiDeckCounts) -> AnkiD
 private func makeRecallReport(
     evidence: AnkiRecallEvidence,
     state: AnkiDeckSelectionState,
+    resolvedScope: AnkiResolvedDeckScope,
     identity: AnkiDeckCatalogIdentity,
     now: Date,
     staleAfter: TimeInterval
@@ -791,6 +834,25 @@ private func makeRecallReport(
         guard selectorIDs == binding.cardIDs, result.report.diagnostics.cardScopeApplied else {
             return .outOfDate(
                 reason: "Review-history evidence card scope does not match the confirmed MCAT scope.",
+                lastKnown: nil
+            )
+        }
+        let eligibleMCATDeckIDs = Set(resolvedScope.countedMCATDecks)
+        guard resolvedScope.identityMatched, !eligibleMCATDeckIDs.isEmpty else {
+            return .outOfDate(
+                reason: "No confirmed MCAT decks are eligible for observed recall.",
+                lastKnown: nil
+            )
+        }
+        guard !resolvedScope.overlaps.contains(where: { $0.classification == .mcat }) else {
+            return .outOfDate(
+                reason: "Confirmed MCAT deck scope has unresolved nested overlap; observed recall requires a complete MCAT scope.",
+                lastKnown: nil
+            )
+        }
+        guard binding.mcatDeckIDs == eligibleMCATDeckIDs else {
+            return .outOfDate(
+                reason: "Review-history evidence is bound to a different confirmed MCAT deck scope.",
                 lastKnown: nil
             )
         }
