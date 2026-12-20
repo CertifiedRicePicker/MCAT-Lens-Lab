@@ -1,0 +1,33 @@
+algorithm=anki-observed-recall-v1
+fixture_seed=0x5EEDA11CE002
+record_count=104335
+unique_review_ids=104274
+distinct_cards=7000
+fixture_fnv1a64=0ebdbf57e9a61ddf
+first_per_day_events=98000
+first_per_day_passes=84342
+first_per_day_cards=7000
+compat_events=103903
+lapses=13658
+exact_duplicates_suppressed=61
+run_1_wall_ms=62.179
+run_2_wall_ms=58.929
+run_3_wall_ms=58.533
+        0.37 real         0.26 user         0.01 sys
+           192069632  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               11915  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                 269  involuntary context switches
+          3049989057  instructions retired
+          1164339875  cycles elapsed
+           189760088  peak memory footprint
