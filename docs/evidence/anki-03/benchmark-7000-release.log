@@ -1,0 +1,45 @@
+algorithm=anki-observed-recall-v1
+fixture_cards=7000
+fixture_records=28000
+fixture_pages=28
+fixture_fnv1a64=0c309725027a3eb9
+fixture_generation_wall_ms=107.052
+warmup_retrieve_wall_ms=920.903
+status=complete
+pages_fetched=28
+records_received=28000
+unique_review_ids=28000
+first_per_day_events=28000
+first_per_day_passes=21000
+first_per_day_cards=7000
+first_per_day_mature_events=14000
+first_per_day_young_events=14000
+compat_events=28000
+lapses=7000
+retrieve_run_1_wall_ms=937.656
+aggregation_only_run_1_wall_ms=10.753
+derived_decode_pagination_estimate_run_1_ms=926.903
+retrieve_run_2_wall_ms=932.232
+aggregation_only_run_2_wall_ms=10.905
+derived_decode_pagination_estimate_run_2_ms=921.327
+retrieve_run_3_wall_ms=933.756
+aggregation_only_run_3_wall_ms=10.524
+derived_decode_pagination_estimate_run_3_ms=923.232
+        4.02 real         3.80 user         0.04 sys
+            75218944  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                4790  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                3631  involuntary context switches
+         96177583953  instructions retired
+         16565575161  cycles elapsed
+            72090104  peak memory footprint
