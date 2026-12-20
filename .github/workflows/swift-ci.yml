@@ -34,3 +34,24 @@ jobs:
 
       - name: Run portable regression suite
         run: swift test --package-path prototype -j 2
+
+      - name: Verify exact public Open candidate
+        if: github.head_ref == 'lab/verify-open-0823b2e'
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision='0823b2e2e31aae7522eefb5788d3ba89280c814b'
+          tree='0eb6c1f36977dec9f0d6399465fc4e0f1c552aa1'
+          work="$(mktemp -d "$RUNNER_TEMP/lens-open.XXXXXX")"
+          git -C "$work" init -q
+          git -C "$work" fetch --depth=1 https://github.com/CertifiedRicePicker/MCAT-Lens-Open.git "$revision"
+          git -C "$work" checkout --detach FETCH_HEAD
+          test "$(git -C "$work" rev-parse HEAD)" = "$revision"
+          test "$(git -C "$work" rev-parse 'HEAD^{tree}')" = "$tree"
+          echo "Public Open revision: $revision"
+          echo "Public Open tree: $tree"
+          swift test --package-path "$work" -j 2
+          swift run --package-path "$work" -j 2 LensDemo
+          swift test --package-path "$work/prototype" -j 2
