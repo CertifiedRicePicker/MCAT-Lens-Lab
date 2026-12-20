@@ -1,0 +1,356 @@
+Building for debugging...
+Build complete! (0.16 sec)
+◇ Test run started.
+↳ Testing Library Version: 2503
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite CoreTests started.
+◇ Suite AnkiLoopbackTransportTests started.
+◇ Suite AnkiObservedRecallScaleTests started.
+◇ Suite PlannerReliabilityPropertyTests started.
+◇ Suite AnkiReviewHistoryTests started.
+◇ Suite AnkiObservedRecallTests started.
+◇ Suite PracticeTrendTests started.
+◇ Suite StudyDayPreviewTests started.
+◇ Suite StudyPrioritiesTests started.
+◇ Suite AnkiSnapshotTests started.
+◇ Test testEmptyDaysConserveTasks() started.
+◇ Test testAtomicDeadlineAndOverflow() started.
+◇ Test testBenchmarkIdenticalDuplicates() started.
+◇ Test testIntervals() started.
+◇ Test testFullyPlacedBaselineIsUnchanged() started.
+◇ Test testSevenDaySchedulePlacementIsLegalAndOrderIndependent() started.
+◇ Test testRelativeChangeOrdinaryAndValidation() started.
+◇ Test testCountsAndWeightedTotals() started.
+◇ Test testNextDurationEstimateExtremeAndSubnormalValues() started.
+◇ Test testBenchmarkConflictingSameDayDuplicatesAreExcluded() started.
+◇ Test testProtectedShortfallAndRestReservationWarnings() started.
+◇ Test testSynthetic7000CardHistoryInvariantsAndDeterminism() started.
+◇ Test testGreedyUnplacedDoesNotClaimInfeasibilityWhenWitnessExists() started.
+◇ Test testInterventionAssessmentExplainsComponentEvidence() started.
+◇ Test testBenchmarkFixtureTotals() started.
+◇ Test testInterventions() started.
+◇ Test testAtomicRepairMovesOnlyTheSmallestSufficientBlock() started.
+◇ Test testRelativeChangeOverflow() started.
+◇ Test testDelta() started.
+◇ Test testNextDurationEstimateOrdinaryAndAlphaBoundaries() started.
+◇ Test testBenchmarkConflictScopeRecencyAndWindow() started.
+◇ Test testNextDurationEstimateRejectsInvalidInputs() started.
+◇ Test testCustomFractionalTargetExplanationMatchesDisplayedInterval() started.
+◇ Test testBenchmarkExclusions() started.
+◇ Test testAlternateOrderingRejectedWhenAnotherTaskRegresses() started.
+◇ Test testRestAndReservedCapacity() started.
+◇ Test testProtectedReservationsRestNonadjacentAndDeterminism() started.
+◇ Test previewPreservesEarlierWorkAndConservesMinutesAcrossSeededCases() started.
+◇ Test testAlternateOrderingPlacesWhatBaselineStrands() started.
+◇ Test testValidSinglePageAndEmptyHistory() started.
+◇ Test normalAssemblyOverLoopbackFixtureSendsBearerOnEveryCall() started.
+◇ Test testMalformedEnvelopesAndResponsesAreRejectedConservatively() started.
+◇ Test testInvalidAndConflict() started.
+◇ Test plannerConservesWorkAndRespectsConstraintsAcrossSeededCases() started.
+◇ Test testRequiredFieldTypeAndRangeValidation() started.
+◇ Test plannerRejectsMutatedInvalidInputsAcrossSeededCases() started.
+◇ Test testSessionBindingAndUpstreamErrorClassification() started.
+◇ Test testHandCalculatedMultipageEndToEnd() started.
+◇ Test testRepresentativeSevenThousandCardHistory() started.
+◇ Test testPolicyBoundsAndStandardDefaults() started.
+◇ Test testDuplicateRecordsAndConflictingIdentitiesAcrossPages() started.
+◇ Test test120DayCapacityAndConservation() started.
+◇ Test testCancellationTimeoutAndPartialResponse() started.
+◇ Test identicalRepeatedIdentityIsCountedOnce() started.
+◇ Test missingEvidenceIsDistinctFromZeroAccuracy() started.
+◇ Test testTimestampPrecisionAndIntervalWindowBoundaries() started.
+◇ Test zeroCorrectIsAGenuineDeclineNotMissingEvidence() started.
+◇ Test outputIsDeterministicUnderPermutedInputs() started.
+◇ Test testRepeatedCursorNonprogressingAndResourceLimits() started.
+◇ Test testSelectorValidationRequestsAndIncompleteHistoryDisclosure() started.
+◇ Test wilsonIntervalsQualifyChangesByEvidenceStrength() started.
+◇ Test counterexampleCombinedIncreaseIsNotPerScopeImprovement() started.
+◇ Test alternateOrderingSurvivesPreviewAndValidation() started.
+◇ Test plannerShortfallFlowsIntoPrioritiesWithoutChangingMinutes() started.
+◇ Test proposedWarningsIncludeEarlierDayConflicts() started.
+◇ Test noNumericChangeHasNotEvaluatedEvidence() started.
+◇ Test unspecifiedAndNamedTopicsStaySeparate() started.
+◇ Test replayIsIdenticalWithPermutedInputs() started.
+◇ Test previewRecoversAnExamByMovingOneTimedSection() started.
+◇ Test testMissingEvidenceIsNotRankedAsWeakness() started.
+◇ Test previewShortfallFlowsIntoPrioritiesAndConservesMinutes() started.
+◇ Test previewMovesAtomicWorkAsAWholeWhenCapacityShrinks() started.
+◇ Test testOrderingIsCategoricalAndDeterministic() started.
+◇ Test testGatherEvidenceNamesUnderSampledComponentAndFlagsBelowTarget() started.
+◇ Test conflictingDuplicateIdentityIsRejected() started.
+◇ Test previewKeepsEarlierAllocationsAndConservesEachTask() started.
+◇ Test testCategoriesMapToActionKinds() started.
+◇ Test nativeRecordFormatWithUnspecifiedTopicAndUnknownTimingIsDescriptive() started.
+◇ Test unknownTimingNeverMergesWithKnownTiming() started.
+◇ Test testDuplicateSuppressionAndConflictingIdentityExclusion() started.
+◇ Test recordsOutsideBothPeriodsAreIgnored() started.
+◇ Test rejectsDuplicateAndUnreconciledCommitments() started.
+◇ Test proposedWarningsIncludeEarlierDayRestConflict() started.
+◇ Test testUnplacedWorkIsAggregatedAndLabelledHeuristic() started.
+◇ Test testWithinKindOrderingPrioritizesConfirmedBelowTarget() started.
+◇ Test aggregatesCountsNotPercentages() started.
+◇ Test fullRestAndOverReservationKeepCommitmentsAndReportDatedConflicts() started.
+◇ Test negativeCountIsRejected() started.
+◇ Test unknownDeckIDIsMissing() started.
+◇ Test testMalformedFieldsMissingInformationAndHalfOpenWindow() started.
+◇ Test emptyDaysAcceptAllocatorOutputAndRejectImpossibleSnapshots() started.
+◇ Test allZeroCountsAreValidAndDistinctFromMissing() started.
+◇ Test testElapsedTimeSummaryMedianZeroAndOverflow() started.
+◇ Test testRatedManualAndRescheduledExcludedByKind() started.
+◇ Test arithmeticOverflowIsReportedNotWrapped() started.
+◇ Test missingCountFieldIsMalformed() started.
+◇ Test testIntervalMaturityBoundariesAndValidatedInputTypes() started.
+◇ Test testAreaAndTaskIdentifiersMayOverlap() started.
+◇ Test reversedPeriodPairIsRejected() started.
+◇ Test capacityReductionPreservesProtectedWorkAndReportsShortfall() started.
+◇ Test absentCapabilityIsRejected() started.
+◇ Test realisticWeekShortfallProducesActionableConsistentGuidance() started.
+◇ Test rejectsInvalidChangesAndInconsistentAcceptedWork() started.
+◇ Test changingProviderCompositionProducesNoClaimForOneSidedScope() started.
+◇ Test testInvalidInputIsRejected() started.
+◇ Test testUnplacedMinutesOverflowIsRejected() started.
+◇ Test testDSTSpringForwardAndFallBackWithExplicitRollover() started.
+◇ Test testInputOrderIndependenceAndTimestampTieBreak() started.
+◇ Test explicitNullErrorWithResultIsMalformed() started.
+◇ Test testHandCalculatedFirstPerDayAndCompatibilityViews() started.
+◇ Test missingDescribeVersionIsMalformed() started.
+◇ Test firstRepeatedAndUnknownAttemptsAreSeparateScopes() started.
+◇ Test periodValidation() started.
+◇ Test validSnapshotKeepsIdentityCountsAndFreshness() started.
+◇ Test capacityEditsPreserveExistingFullRest() started.
+◇ Test testEmptyInputHasNilRatesAndNoIntervals() started.
+◇ Test independentlyValidCountsArePreservedWithoutCrossFieldSumCheck() started.
+◇ Test withinScopeIncreaseAndDecrease() started.
+◇ Test testNegativeOffsetNonWholeHourZoneAndPreEpochLocalInstant() started.
+◇ Test nullResultWithErrorObjectIsMalformed() started.
+◇ Test testWindowAppliedBeforeFirstPerDaySelection() started.
+◇ Test testDeletedCardAttributionWhenCurrentCardSetIsSupplied() started.
+◇ Test emptyNameOfUnselectedDeckIsNotConsumed() started.
+◇ Test fractionalCountIsRejected() started.
+◇ Test invalidRecordMetadataIsRejected() started.
+◇ Test selectedDeckWithEmptyNameIsMalformed() started.
+◇ Test staleSessionIsRejected() started.
+◇ Test unsupportedSchedulerIsRejected() started.
+◇ Test emptySessionIsMalformed() started.
+◇ Test emptyAnkiVersionIsMalformed() started.
+◇ Test apiErrorIsSurfaced() started.
+◇ Test unavailableCapabilityIsRejectedEvenWhenListed() started.
+◇ Test changedProfileDuringAssemblyIsRejected() started.
+◇ Test missingDeckSkipsCountsRequest() started.
+◇ Test onlyCandidateMethodsAreRepresentable() started.
+◇ Test requestsAreSessionBoundAndUseSequentialIDs() started.
+◇ Test explicitNullResultIsMalformed() started.
+◇ Test missingReturnedDeckIDIsMalformed() started.
+◇ Test opaqueObjectsAcceptAnyNestedContent() started.
+◇ Test nonJSONResponseIsMalformed() started.
+◇ Test returnedDeckIDMustMatchRequestedDeck() started.
+◇ Test duplicateOrContradictoryRequiredCapabilityIsMalformed() started.
+◇ Test mismatchedResponseIDIsRejected() started.
+◇ Test resultAndErrorTogetherAreMalformed() started.
+◇ Test unsupportedAPIMajorVersionIsRejected() started.
+◇ Test changedSchedulerDuringAssemblyIsRejected() started.
+◇ Test invalidDeckIDsAreRejectedBeforeAnyCall() started.
+◇ Test transportFailurePropagatesUnchanged() started.
+◇ Test filteredDeckIsRejected() started.
+◇ Test explicitNullErrorWithoutResultIsMalformed() started.
+◇ Test duplicateSelectedDeckIsRejected() started.
+◇ Test wrongJSONRPCVersionIsMalformed() started.
+◇ Test neitherResultNorErrorIsMalformed() started.
+◇ Test listedDeckWithInvalidIDIsMalformed() started.
+◇ Test int64BoundaryDeckIDIsAccepted() started.
+◇ Test overflowingCountIsRejected() started.
+◇ Test opaqueSchemaAndLimitsMustBeJSONObjects() started.
+◇ Test zeroDueWithKnownTotalIsValid() started.
+✔ Test testIntervals() passed after 0.005 seconds.
+✔ Test testEmptyDaysConserveTasks() passed after 0.005 seconds.
+✔ Test testBenchmarkIdenticalDuplicates() passed after 0.006 seconds.
+✔ Test testFullyPlacedBaselineIsUnchanged() passed after 0.007 seconds.
+✔ Test testRelativeChangeOrdinaryAndValidation() passed after 0.007 seconds.
+✔ Test testCountsAndWeightedTotals() passed after 0.007 seconds.
+✔ Test testAtomicDeadlineAndOverflow() passed after 0.007 seconds.
+✔ Test testNextDurationEstimateExtremeAndSubnormalValues() passed after 0.008 seconds.
+✔ Test testSevenDaySchedulePlacementIsLegalAndOrderIndependent() passed after 0.008 seconds.
+✔ Test testDelta() passed after 0.009 seconds.
+✔ Test testProtectedShortfallAndRestReservationWarnings() passed after 0.009 seconds.
+✔ Test testRelativeChangeOverflow() passed after 0.009 seconds.
+✔ Test testGreedyUnplacedDoesNotClaimInfeasibilityWhenWitnessExists() passed after 0.009 seconds.
+✔ Test testInterventions() passed after 0.009 seconds.
+✔ Test testNextDurationEstimateRejectsInvalidInputs() passed after 0.009 seconds.
+✔ Test testNextDurationEstimateOrdinaryAndAlphaBoundaries() passed after 0.009 seconds.
+✔ Test testBenchmarkConflictingSameDayDuplicatesAreExcluded() passed after 0.009 seconds.
+✔ Test testInterventionAssessmentExplainsComponentEvidence() passed after 0.009 seconds.
+✔ Test testBenchmarkExclusions() passed after 0.009 seconds.
+✔ Test testCustomFractionalTargetExplanationMatchesDisplayedInterval() passed after 0.009 seconds.
+✔ Test testRestAndReservedCapacity() passed after 0.009 seconds.
+✔ Test testProtectedReservationsRestNonadjacentAndDeterminism() passed after 0.009 seconds.
+✔ Test testAtomicRepairMovesOnlyTheSmallestSufficientBlock() passed after 0.009 seconds.
+✔ Test testAlternateOrderingRejectedWhenAnotherTaskRegresses() passed after 0.009 seconds.
+✔ Test testBenchmarkFixtureTotals() passed after 0.009 seconds.
+✔ Test testBenchmarkConflictScopeRecencyAndWindow() passed after 0.009 seconds.
+✔ Test testInvalidAndConflict() passed after 0.009 seconds.
+✔ Test testAlternateOrderingPlacesWhatBaselineStrands() passed after 0.009 seconds.
+✔ Test testPolicyBoundsAndStandardDefaults() passed after 0.010 seconds.
+✔ Test identicalRepeatedIdentityIsCountedOnce() passed after 0.012 seconds.
+✔ Test zeroCorrectIsAGenuineDeclineNotMissingEvidence() passed after 0.012 seconds.
+✔ Test missingEvidenceIsDistinctFromZeroAccuracy() passed after 0.012 seconds.
+✔ Test wilsonIntervalsQualifyChangesByEvidenceStrength() passed after 0.012 seconds.
+✔ Test outputIsDeterministicUnderPermutedInputs() passed after 0.012 seconds.
+✔ Test counterexampleCombinedIncreaseIsNotPerScopeImprovement() passed after 0.012 seconds.
+✔ Test noNumericChangeHasNotEvaluatedEvidence() passed after 0.013 seconds.
+✔ Test unspecifiedAndNamedTopicsStaySeparate() passed after 0.013 seconds.
+✔ Test proposedWarningsIncludeEarlierDayConflicts() passed after 0.013 seconds.
+✔ Test alternateOrderingSurvivesPreviewAndValidation() passed after 0.013 seconds.
+✔ Test testMissingEvidenceIsNotRankedAsWeakness() passed after 0.013 seconds.
+✔ Test previewShortfallFlowsIntoPrioritiesAndConservesMinutes() passed after 0.013 seconds.
+✔ Test replayIsIdenticalWithPermutedInputs() passed after 0.013 seconds.
+✔ Test testOrderingIsCategoricalAndDeterministic() passed after 0.013 seconds.
+✔ Test plannerShortfallFlowsIntoPrioritiesWithoutChangingMinutes() passed after 0.013 seconds.
+✔ Test previewRecoversAnExamByMovingOneTimedSection() passed after 0.013 seconds.
+✔ Test previewMovesAtomicWorkAsAWholeWhenCapacityShrinks() passed after 0.013 seconds.
+✔ Test previewKeepsEarlierAllocationsAndConservesEachTask() passed after 0.013 seconds.
+✔ Test testGatherEvidenceNamesUnderSampledComponentAndFlagsBelowTarget() passed after 0.013 seconds.
+✔ Test nativeRecordFormatWithUnspecifiedTopicAndUnknownTimingIsDescriptive() passed after 0.013 seconds.
+✔ Test conflictingDuplicateIdentityIsRejected() passed after 0.013 seconds.
+✔ Test recordsOutsideBothPeriodsAreIgnored() passed after 0.013 seconds.
+✔ Test testCategoriesMapToActionKinds() passed after 0.013 seconds.
+✔ Test proposedWarningsIncludeEarlierDayRestConflict() passed after 0.013 seconds.
+✔ Test testUnplacedWorkIsAggregatedAndLabelledHeuristic() passed after 0.013 seconds.
+✔ Test rejectsDuplicateAndUnreconciledCommitments() passed after 0.013 seconds.
+✔ Test aggregatesCountsNotPercentages() passed after 0.013 seconds.
+✔ Test testWithinKindOrderingPrioritizesConfirmedBelowTarget() passed after 0.013 seconds.
+✔ Test fullRestAndOverReservationKeepCommitmentsAndReportDatedConflicts() passed after 0.013 seconds.
+✔ Test negativeCountIsRejected() passed after 0.013 seconds.
+✔ Test unknownDeckIDIsMissing() passed after 0.013 seconds.
+✔ Test emptyDaysAcceptAllocatorOutputAndRejectImpossibleSnapshots() passed after 0.013 seconds.
+✔ Test allZeroCountsAreValidAndDistinctFromMissing() passed after 0.013 seconds.
+✔ Test testMalformedFieldsMissingInformationAndHalfOpenWindow() passed after 0.013 seconds.
+✔ Test testElapsedTimeSummaryMedianZeroAndOverflow() passed after 0.013 seconds.
+✔ Test testRatedManualAndRescheduledExcludedByKind() passed after 0.013 seconds.
+✔ Test missingCountFieldIsMalformed() passed after 0.013 seconds.
+✔ Test arithmeticOverflowIsReportedNotWrapped() passed after 0.013 seconds.
+✔ Test reversedPeriodPairIsRejected() passed after 0.013 seconds.
+✔ Test testAreaAndTaskIdentifiersMayOverlap() passed after 0.013 seconds.
+✔ Test testIntervalMaturityBoundariesAndValidatedInputTypes() passed after 0.013 seconds.
+✔ Test capacityReductionPreservesProtectedWorkAndReportsShortfall() passed after 0.013 seconds.
+✔ Test absentCapabilityIsRejected() passed after 0.013 seconds.
+✔ Test changingProviderCompositionProducesNoClaimForOneSidedScope() passed after 0.013 seconds.
+✔ Test testInvalidInputIsRejected() passed after 0.013 seconds.
+✔ Test realisticWeekShortfallProducesActionableConsistentGuidance() passed after 0.013 seconds.
+✔ Test testDuplicateSuppressionAndConflictingIdentityExclusion() passed after 0.014 seconds.
+✔ Test unknownTimingNeverMergesWithKnownTiming() passed after 0.014 seconds.
+✔ Test testUnplacedMinutesOverflowIsRejected() passed after 0.013 seconds.
+✔ Test rejectsInvalidChangesAndInconsistentAcceptedWork() passed after 0.014 seconds.
+✔ Test testDSTSpringForwardAndFallBackWithExplicitRollover() passed after 0.013 seconds.
+✔ Test missingDescribeVersionIsMalformed() passed after 0.013 seconds.
+✔ Test testInputOrderIndependenceAndTimestampTieBreak() passed after 0.013 seconds.
+✔ Test firstRepeatedAndUnknownAttemptsAreSeparateScopes() passed after 0.013 seconds.
+✔ Test explicitNullErrorWithResultIsMalformed() passed after 0.014 seconds.
+✔ Test testHandCalculatedFirstPerDayAndCompatibilityViews() passed after 0.014 seconds.
+✔ Test periodValidation() passed after 0.013 seconds.
+✔ Test capacityEditsPreserveExistingFullRest() passed after 0.013 seconds.
+✔ Test withinScopeIncreaseAndDecrease() passed after 0.013 seconds.
+✔ Test independentlyValidCountsArePreservedWithoutCrossFieldSumCheck() passed after 0.013 seconds.
+✔ Test testNegativeOffsetNonWholeHourZoneAndPreEpochLocalInstant() passed after 0.014 seconds.
+✔ Test nullResultWithErrorObjectIsMalformed() passed after 0.014 seconds.
+✔ Test testWindowAppliedBeforeFirstPerDaySelection() passed after 0.014 seconds.
+✔ Test validSnapshotKeepsIdentityCountsAndFreshness() passed after 0.014 seconds.
+✔ Test emptyNameOfUnselectedDeckIsNotConsumed() passed after 0.014 seconds.
+✔ Test testEmptyInputHasNilRatesAndNoIntervals() passed after 0.014 seconds.
+✔ Test selectedDeckWithEmptyNameIsMalformed() passed after 0.014 seconds.
+✔ Test invalidRecordMetadataIsRejected() passed after 0.014 seconds.
+✔ Test fractionalCountIsRejected() passed after 0.014 seconds.
+✔ Test unsupportedSchedulerIsRejected() passed after 0.013 seconds.
+✔ Test emptySessionIsMalformed() passed after 0.013 seconds.
+✔ Test staleSessionIsRejected() passed after 0.014 seconds.
+✔ Test emptyAnkiVersionIsMalformed() passed after 0.013 seconds.
+✔ Test unavailableCapabilityIsRejectedEvenWhenListed() passed after 0.013 seconds.
+✔ Test apiErrorIsSurfaced() passed after 0.013 seconds.
+✔ Test testDeletedCardAttributionWhenCurrentCardSetIsSupplied() passed after 0.014 seconds.
+✔ Test changedProfileDuringAssemblyIsRejected() passed after 0.013 seconds.
+✔ Test missingDeckSkipsCountsRequest() passed after 0.013 seconds.
+✔ Test onlyCandidateMethodsAreRepresentable() passed after 0.013 seconds.
+✔ Test requestsAreSessionBoundAndUseSequentialIDs() passed after 0.010 seconds.
+✔ Test explicitNullResultIsMalformed() passed after 0.010 seconds.
+✔ Test missingReturnedDeckIDIsMalformed() passed after 0.010 seconds.
+✔ Test opaqueObjectsAcceptAnyNestedContent() passed after 0.010 seconds.
+✔ Test nonJSONResponseIsMalformed() passed after 0.010 seconds.
+✔ Test returnedDeckIDMustMatchRequestedDeck() passed after 0.010 seconds.
+✔ Test mismatchedResponseIDIsRejected() passed after 0.010 seconds.
+✔ Test resultAndErrorTogetherAreMalformed() passed after 0.010 seconds.
+✔ Test unsupportedAPIMajorVersionIsRejected() passed after 0.010 seconds.
+✔ Test duplicateOrContradictoryRequiredCapabilityIsMalformed() passed after 0.010 seconds.
+✔ Test invalidDeckIDsAreRejectedBeforeAnyCall() passed after 0.010 seconds.
+✔ Test changedSchedulerDuringAssemblyIsRejected() passed after 0.010 seconds.
+✔ Test transportFailurePropagatesUnchanged() passed after 0.010 seconds.
+✔ Test filteredDeckIsRejected() passed after 0.010 seconds.
+✔ Test wrongJSONRPCVersionIsMalformed() passed after 0.010 seconds.
+✔ Test explicitNullErrorWithoutResultIsMalformed() passed after 0.010 seconds.
+✔ Test duplicateSelectedDeckIsRejected() passed after 0.010 seconds.
+✔ Test neitherResultNorErrorIsMalformed() passed after 0.010 seconds.
+✔ Test int64BoundaryDeckIDIsAccepted() passed after 0.010 seconds.
+✔ Test listedDeckWithInvalidIDIsMalformed() passed after 0.010 seconds.
+✔ Test overflowingCountIsRejected() passed after 0.010 seconds.
+✔ Test opaqueSchemaAndLimitsMustBeJSONObjects() passed after 0.010 seconds.
+✔ Test zeroDueWithKnownTotalIsValid() passed after 0.010 seconds.
+✔ Test plannerRejectsMutatedInvalidInputsAcrossSeededCases() passed after 0.015 seconds.
+✔ Suite PracticeTrendTests passed after 0.015 seconds.
+✔ Suite StudyDayPreviewTests passed after 0.016 seconds.
+✔ Suite StudyPrioritiesTests passed after 0.016 seconds.
+✔ Suite AnkiSnapshotTests passed after 0.016 seconds.
+✔ Suite AnkiObservedRecallTests passed after 0.016 seconds.
+✔ Test testHandCalculatedMultipageEndToEnd() passed after 0.016 seconds.
+✔ Test testValidSinglePageAndEmptyHistory() passed after 0.017 seconds.
+✔ Test test120DayCapacityAndConservation() passed after 0.018 seconds.
+✔ Suite CoreTests passed after 0.019 seconds.
+✔ Test testDuplicateRecordsAndConflictingIdentitiesAcrossPages() passed after 0.019 seconds.
+✔ Test testSessionBindingAndUpstreamErrorClassification() passed after 0.020 seconds.
+✔ Test normalAssemblyOverLoopbackFixtureSendsBearerOnEveryCall() passed after 0.020 seconds.
+◇ Test noAPIKeyOmitsAuthorizationHeader() started.
+✔ Test noAPIKeyOmitsAuthorizationHeader() passed after 0.001 seconds.
+◇ Test unauthorizedResponseIsAuthenticationFailure() started.
+✔ Test unauthorizedResponseIsAuthenticationFailure() passed after 0.001 seconds.
+◇ Test forbiddenOriginResponseIsHTTPStatusError() started.
+✔ Test forbiddenOriginResponseIsHTTPStatusError() passed after 0.001 seconds.
+◇ Test platformRedirectIsDeclinedAndLocationIsNotRequested() started.
+✔ Test testSelectorValidationRequestsAndIncompleteHistoryDisclosure() passed after 0.022 seconds.
+✔ Test platformRedirectIsDeclinedAndLocationIsNotRequested() passed after 0.001 seconds.
+◇ Test syntheticRedirectStatusMappingWithoutLocation() started.
+✔ Test syntheticRedirectStatusMappingWithoutLocation() passed after 0.001 seconds.
+✔ Test testRepeatedCursorNonprogressingAndResourceLimits() passed after 0.024 seconds.
+◇ Test connectionFailureIsTransportFailure() started.
+✔ Test connectionFailureIsTransportFailure() passed after 0.001 seconds.
+◇ Test stalledExchangeTimesOutAndStopsTheURLSessionLoad() started.
+✔ Test testTimestampPrecisionAndIntervalWindowBoundaries() passed after 0.026 seconds.
+✔ Test testMalformedEnvelopesAndResponsesAreRejectedConservatively() passed after 0.028 seconds.
+✔ Test testRequiredFieldTypeAndRangeValidation() passed after 0.032 seconds.
+✔ Test previewPreservesEarlierWorkAndConservesMinutesAcrossSeededCases() passed after 0.065 seconds.
+✔ Test plannerConservesWorkAndRespectsConstraintsAcrossSeededCases() passed after 0.066 seconds.
+✔ Suite PlannerReliabilityPropertyTests passed after 0.066 seconds.
+✔ Test testCancellationTimeoutAndPartialResponse() passed after 0.214 seconds.
+✔ Test stalledExchangeTimesOutAndStopsTheURLSessionLoad() passed after 0.305 seconds.
+◇ Test cancellationAfterInFlightRequestStopsWithoutSubsequentCalls() started.
+✔ Test cancellationAfterInFlightRequestStopsWithoutSubsequentCalls() passed after 0.001 seconds.
+◇ Test oversizedResponseIsRejected() started.
+✔ Test oversizedResponseIsRejected() passed after 0.001 seconds.
+◇ Test malformedResponseBodyIsMalformedInterpretation() started.
+✔ Test malformedResponseBodyIsMalformedInterpretation() passed after 0.001 seconds.
+◇ Test nonAllowlistedMethodIsNeverSent() started.
+✔ Test nonAllowlistedMethodIsNeverSent() passed after 0.001 seconds.
+◇ Test batchEnvelopeIsRejectedBeforeAnyRequest() started.
+✔ Test batchEnvelopeIsRejectedBeforeAnyRequest() passed after 0.001 seconds.
+◇ Test forwardedBytesAreCanonicalRerenderingOfValidatedEnvelope() started.
+✔ Test forwardedBytesAreCanonicalRerenderingOfValidatedEnvelope() passed after 0.001 seconds.
+◇ Test numericParametersAreRejectedBeforeAnyRequest() started.
+✔ Test numericParametersAreRejectedBeforeAnyRequest() passed after 0.001 seconds.
+◇ Test nonPositiveOrNonFiniteLimitsAreInvalidConfiguration() started.
+✔ Test nonPositiveOrNonFiniteLimitsAreInvalidConfiguration() passed after 0.001 seconds.
+◇ Test controlCharactersInAPIKeyAreInvalidConfiguration() started.
+✔ Test controlCharactersInAPIKeyAreInvalidConfiguration() passed after 0.001 seconds.
+◇ Test hardenedConfigurationDisablesCookiesCachingAndCredentials() started.
+✔ Test hardenedConfigurationDisablesCookiesCachingAndCredentials() passed after 0.001 seconds.
+✔ Suite AnkiLoopbackTransportTests passed after 0.333 seconds.
+✔ Test testSynthetic7000CardHistoryInvariantsAndDeterminism() passed after 0.953 seconds.
+✔ Suite AnkiObservedRecallScaleTests passed after 0.953 seconds.
+✔ Test testRepresentativeSevenThousandCardHistory() passed after 1.957 seconds.
+✔ Suite AnkiReviewHistoryTests passed after 1.958 seconds.
+✔ Test run with 165 tests in 10 suites passed after 1.958 seconds.
