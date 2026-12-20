@@ -1,0 +1,27 @@
+scenario=one_review_per_card_heterogeneous
+  cards=300 reviews_per_card=1 n_per_replicate=300
+  replicates=2000 seed=20261220 latent=Beta(3,1.5)
+  true_mean=0.666667
+  naive_wilson_coverage=0.9635
+  empirical_sd_pooled_rate=0.027124
+  binomial_sd_under_independence=0.027217
+  variance_ratio_empirical_over_binomial=0.993
+  mean_naive_wilson_width=0.105883
+scenario=ten_reviews_per_card_heterogeneous
+  cards=300 reviews_per_card=10 n_per_replicate=3000
+  replicates=2000 seed=20261220 latent=Beta(3,1.5)
+  true_mean=0.666667
+  naive_wilson_coverage=0.7645
+  empirical_sd_pooled_rate=0.014167
+  binomial_sd_under_independence=0.008607
+  variance_ratio_empirical_over_binomial=2.710
+  mean_naive_wilson_width=0.033692
+scenario=ten_reviews_per_card_homogeneous
+  cards=300 reviews_per_card=10 n_per_replicate=3000
+  replicates=2000 seed=20261220 latent=constant 2/3
+  true_mean=0.666667
+  naive_wilson_coverage=0.9460
+  empirical_sd_pooled_rate=0.008708
+  binomial_sd_under_independence=0.008607
+  variance_ratio_empirical_over_binomial=1.024
+  mean_naive_wilson_width=0.033711
