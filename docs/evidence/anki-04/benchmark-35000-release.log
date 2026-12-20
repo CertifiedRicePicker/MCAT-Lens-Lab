@@ -1,0 +1,50 @@
+Command: /usr/bin/time -l .build/release/ReviewHistoryScaleBench --cards 35000 --runs 1
+
+algorithm=anki-observed-recall-v1
+policy_page_size=1000
+policy_max_pages=1000
+policy_max_records=1000000
+policy_max_response_bytes=4194304
+policy_max_elapsed_ms=60000.0
+fixture_cards=35000
+fixture_records=140000
+fixture_pages=140
+fixture_page_bytes_min=267178
+fixture_page_bytes_max=276287
+fixture_fnv1a64=55b7980304155ffc
+fixture_generation_wall_ms=472.475
+warmup_retrieve_wall_ms=4945.594
+status=complete
+pages_fetched=140
+records_received=140000
+unique_review_ids=140000
+first_per_day_events=140000
+first_per_day_passes=105000
+first_per_day_cards=35000
+first_per_day_mature_events=70000
+first_per_day_young_events=70000
+compat_events=140000
+lapses=35000
+retrieve_run_1_wall_ms=4942.726
+aggregation_only_run_1_wall_ms=54.929
+derived_decode_pagination_estimate_run_1_ms=4887.798
+
+--- /usr/bin/time -l ---
+       10.42 real        10.18 user         0.14 sys
+           338575360  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               20863  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+               16122  involuntary context switches
+        249534194652  instructions retired
+         43980858104  cycles elapsed
+           335463120  peak memory footprint

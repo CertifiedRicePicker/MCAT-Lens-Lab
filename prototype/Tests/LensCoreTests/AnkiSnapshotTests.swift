@@ -6,6 +6,22 @@ import Testing
 struct AnkiSnapshotTests {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test func snapshotSummaryAndErrorsDoNotExposeRawDiagnostics() throws {
+        let snapshot = try assemble(fake())
+        let snapshotText = String(describing: snapshot)
+        #expect(!snapshotText.contains("Main"))
+        #expect(!snapshotText.contains("sess-A"))
+        #expect(String(reflecting: snapshot) == snapshotText)
+
+        let raw = "raw-upstream-message-sess-A-profile-Main"
+        let error = AnkiSnapshotError.apiError(code: 500, message: raw)
+        #expect(error.localizedDescription.contains("code 500"))
+        #expect(!error.localizedDescription.contains(raw))
+        #expect(!String(describing: error).contains(raw))
+        #expect(!String(reflecting: error).contains(raw))
+        #expect(String(describing: error) == error.localizedDescription)
+    }
+
     private let describeOK = #"{"apiMajor":1,"ankiVersion":"25.02.7","schema":{"version":1},"methods":[{"name":"api.describe","available":true,"reason":null},{"name":"collection.get","available":true,"reason":null},{"name":"decks.list","available":true,"reason":null},{"name":"decks.getCounts","available":true,"reason":null}],"limits":{"maxBatch":100}}"#
     private let collectionOK = #"{"profile":"Main","session":"sess-A","scheduler":"fsrs"}"#
     private let decksOK = #"[{"id":"1001","name":"Biochemistry","kind":"normal"},{"id":"1002","name":"Biochemistry::Enzymes","kind":"normal"},{"id":"1003","name":"Filtered","kind":"filtered"}]"#

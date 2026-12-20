@@ -363,4 +363,40 @@ private let fabricatedKey = "fabricated-test-key"
         #expect(configuration.urlCache == nil)
         #expect(configuration.urlCredentialStorage == nil)
     }
+
+    @Test func internalFixtureEndpointOnlyAcceptsLiteralLoopbackAPIV1() {
+        let invalidEndpoints = [
+            "https://127.0.0.1:12345/api/v1",
+            "http://localhost:12345/api/v1",
+            "http://0.0.0.0:12345/api/v1",
+            "http://127.0.0.2:12345/api/v1",
+            "http://127.0.0.1/api/v1",
+            "http://127.0.0.1:12345/",
+            "http://127.0.0.1:12345/api/v1?x=1",
+            "http://127.0.0.1:12345/api/v1#fragment",
+            "http://user:pass@127.0.0.1:12345/api/v1",
+        ]
+        for raw in invalidEndpoints {
+            let endpoint = URL(string: raw)!
+            #expect(throws: AnkiHTTPError.invalidConfiguration) {
+                _ = try makeLoopbackTransport(
+                    apiKey: nil, timeout: 10, maxResponseBytes: 1024,
+                    endpoint: endpoint, makeConfiguration: { .ephemeral })
+            }
+        }
+        #expect(throws: Never.self) {
+            _ = try makeLoopbackTransport(
+                apiKey: nil, timeout: 10, maxResponseBytes: 1024,
+                endpoint: URL(string: "http://127.0.0.1:12345/api/v1")!,
+                makeConfiguration: { .ephemeral })
+        }
+    }
+
+    @Test func publicHTTPErrorDescriptionsAreFixedSafeText() {
+        let error = AnkiHTTPError.httpStatus(503)
+        #expect(error.localizedDescription == "The Anki loopback endpoint returned HTTP status 503.")
+        #expect(String(describing: error) == error.localizedDescription)
+        #expect(String(reflecting: error) == error.localizedDescription)
+        #expect(AnkiHTTPError.redirectRejected.localizedDescription.contains("redirects are not allowed"))
+    }
 }

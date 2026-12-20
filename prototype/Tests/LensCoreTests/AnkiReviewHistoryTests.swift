@@ -226,7 +226,7 @@ private func expectFailureMatching(
     selector: selector, window: window, dayBoundary: dayBoundary,
     policy: policy, transport: transport)
   if let reviewError = error as? AnkiReviewHistoryError,
-     case .failed(let failure) = reviewError, match(failure) {
+     let failure = reviewError.failurePayload, match(failure) {
     return
   }
   Issue.record(
@@ -332,9 +332,11 @@ private func expectInvalidReviewText(
   let (_, transport) = makeTransport(pages: [.result(pageResult([recordText]))])
   let error = await captureError(transport: transport)
   if let reviewError = error as? AnkiReviewHistoryError,
-     case .failed(.invalidReview(let page, let index, _)) = reviewError,
-     page == 1, index == 0 {
-    return
+     let failure = reviewError.failurePayload {
+    if case .invalidReview(let page, let index, _) = failure,
+       page == 1, index == 0 {
+      return
+    }
   }
   Issue.record(
     "\(label): expected invalidReview(page: 1, index: 0), got \(String(describing: error))",
@@ -1520,6 +1522,25 @@ struct AnkiReviewHistoryTests {
     let dstShiftedResult = try await retrieveAnkiReviewHistory(
       window: dstShiftedWindow, dayBoundary: dstBoundary, transport: dstShiftedTransport)
     #expect(dstShiftedResult.studyDayCoverage == .partialStudyDays)
+
+    // DST fall-back in America/New_York: 2026-10-31 04:00 EDT to
+    // 2026-11-01 04:00 EST spans 25 hours including the repeated local hour,
+    // and is still one day-aligned study-day window.
+    let fallStart = Int64(formatter.date(from: "2026-10-31T08:00:00Z")!.timeIntervalSince1970) * 1000
+    let fallEnd = Int64(formatter.date(from: "2026-11-01T09:00:00Z")!.timeIntervalSince1970) * 1000
+    #expect(fallEnd - fallStart == 25 * 3_600_000)
+    let fallWindow = AnkiRecallWindow(startMilliseconds: fallStart, endMilliseconds: fallEnd)!
+    let (_, fallTransport) = makeTransport(pages: [.result(pageResult([]))])
+    let fallResult = try await retrieveAnkiReviewHistory(
+      window: fallWindow, dayBoundary: dstBoundary, transport: fallTransport)
+    #expect(fallResult.studyDayCoverage == .completeStudyDays)
+    #expect(fallResult.status == .complete)
+    let fallShiftedWindow = AnkiRecallWindow(
+      startMilliseconds: fallStart, endMilliseconds: fallEnd + 1)!
+    let (_, fallShiftedTransport) = makeTransport(pages: [.result(pageResult([]))])
+    let fallShiftedResult = try await retrieveAnkiReviewHistory(
+      window: fallShiftedWindow, dayBoundary: dstBoundary, transport: fallShiftedTransport)
+    #expect(fallShiftedResult.studyDayCoverage == .partialStudyDays)
   }
 
   @Test func testRepresentativeSevenThousandCardHistory() async throws {
@@ -1665,5 +1686,45 @@ struct AnkiReviewHistoryTests {
         #expect(params?["cursor"] as? String == "cursor-\(index)")
       }
     }
+  }
+
+  @Test func testUISafeResultSummaryAndErrorDescriptionsHideRawValues() async throws {
+    let review = validReviewJSON(id: 36_000_123, cardID: 101)
+    let (_, transport) = makeTransport(pages: [.result(pageResult([review]))])
+    let result = try await retrieveAnkiReviewHistory(
+      window: alignedWindow, dayBoundary: utcMidnight, transport: transport)
+
+    let summary = result.disclosureSummary
+    #expect(summary.contains("Snapshot consistency is not established."))
+    #expect(summary.contains("Cursor snapshots may omit removed rows."))
+    #expect(summary.contains("Retrieved 1 records across 1 pages."))
+    #expect(!summary.contains("Main"))
+    #expect(!summary.contains("sess-A"))
+    #expect(String(describing: result) == summary)
+    #expect(String(reflecting: result) == summary)
+    #expect(String(describing: result.status).contains("snapshot consistency is not established"))
+    #expect(String(describing: result.limitations).contains("Cursor snapshots may omit removed rows."))
+    #expect(String(describing: result.studyDayCoverage).contains("complete study days"))
+
+    let rawMarker = "raw-upstream-message-sess-A-profile-Main"
+    let api = AnkiReviewHistoryError.failed(
+      .apiError(page: 2, code: 1001, type: "invalidRequest", message: rawMarker))
+    #expect(api.localizedDescription.contains("code 1001"))
+    #expect(!api.localizedDescription.contains(rawMarker))
+    #expect(!String(describing: api).contains(rawMarker))
+    #expect(!String(reflecting: api).contains(rawMarker))
+    #expect(String(describing: api) == api.localizedDescription)
+
+    let stale = AnkiReviewHistoryError.failed(.staleSession(page: 2, message: rawMarker))
+    #expect(!String(describing: stale).contains(rawMarker))
+    #expect(!stale.localizedDescription.contains(rawMarker))
+    let repeated = AnkiReviewHistoryError.failed(.repeatedCursor(page: 2, cursor: "raw-cursor-value"))
+    #expect(!String(describing: repeated).contains("raw-cursor-value"))
+    #expect(!String(reflecting: repeated).contains("raw-cursor-value"))
+    let unavailable = AnkiReviewHistoryError.unavailable(.collectionUnavailable(message: rawMarker))
+    #expect(!unavailable.localizedDescription.contains(rawMarker))
+    #expect(!String(describing: unavailable).contains(rawMarker))
+    #expect(!String(reflecting: unavailable).contains(rawMarker))
+    #expect(String(describing: unavailable) == unavailable.localizedDescription)
   }
 }

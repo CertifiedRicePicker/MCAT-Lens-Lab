@@ -1,0 +1,30 @@
+Building for debugging...
+Build complete! (0.16 sec)
+◇ Test run started.
+↳ Testing Library Version: 2503
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite AnkiLoopbackQualificationTests started.
+◇ Test realLoopbackSnapshotAssemblyPreservesSessionAndRequestBoundaries() started.
+✔ Test realLoopbackSnapshotAssemblyPreservesSessionAndRequestBoundaries() passed after 0.061 seconds.
+◇ Test reviewsListIsRejectedBeforeAnyLoopbackRequest() started.
+✔ Test reviewsListIsRejectedBeforeAnyLoopbackRequest() passed after 0.051 seconds.
+◇ Test fixtureListenerIdentityAndCleanup() started.
+✔ Test fixtureListenerIdentityAndCleanup() passed after 0.052 seconds.
+◇ Test realLoopbackStalledResponseTimesOutAndClosesConnection() started.
+✔ Test realLoopbackStalledResponseTimesOutAndClosesConnection() passed after 0.315 seconds.
+◇ Test cancelledInFlightRequestReturnsAndClosesConnection() started.
+✔ Test cancelledInFlightRequestReturnsAndClosesConnection() passed after 0.059 seconds.
+◇ Test repeatedCancelledRequestsDoNotAccumulateConnectionsOrTasks() started.
+✔ Test repeatedCancelledRequestsDoNotAccumulateConnectionsOrTasks() passed after 0.070 seconds.
+◇ Test redirectToSyntheticDecoyListenerIsDeclined() started.
+✔ Test redirectToSyntheticDecoyListenerIsDeclined() passed after 0.102 seconds.
+◇ Test partialContentLengthResponseFailsSafely() started.
+✔ Test partialContentLengthResponseFailsSafely() passed after 0.054 seconds.
+◇ Test oversizedChunkedResponseStopsDuringReceipt() started.
+✔ Test oversizedChunkedResponseStopsDuringReceipt() passed after 0.052 seconds.
+◇ Test responseSizeBoundaryAcceptsExactLimitAndRejectsOneByteMore() started.
+✔ Test responseSizeBoundaryAcceptsExactLimitAndRejectsOneByteMore() passed after 0.054 seconds.
+◇ Test hardenedConfigurationDisablesProxyRoutingOnDarwin() started.
+✔ Test hardenedConfigurationDisablesProxyRoutingOnDarwin() passed after 0.001 seconds.
+✔ Suite AnkiLoopbackQualificationTests passed after 0.877 seconds.
+✔ Test run with 11 tests in 1 suite passed after 0.877 seconds.
