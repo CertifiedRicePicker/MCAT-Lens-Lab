@@ -341,6 +341,22 @@ private func expectInvalidReviewText(
     sourceLocation: sourceLocation)
 }
 
+private func startAttachedRace<T: Sendable>(
+  _ race: TimeoutRace<T>
+) async -> _Concurrency.Task<T, any Error> {
+  let (stream, continuation) = AsyncStream<Int>.makeStream()
+  let task = _Concurrency.Task<T, any Error> {
+    return try await withCheckedThrowingContinuation {
+      (checked: CheckedContinuation<T, any Error>) in
+      race.attach(checked)
+      continuation.yield(1)
+    }
+  }
+  var iterator = stream.makeAsyncIterator()
+  _ = await iterator.next()
+  return task
+}
+
 // Hand-calculated wire fixture with seven records across two study days and two cards.
 private func handCalculatedWireRecords() -> [String] {
   [
@@ -1172,6 +1188,89 @@ struct AnkiReviewHistoryTests {
     #expect(standard.maxRecords == 1_000_000)
     #expect(standard.maxResponseBytes == 4 * 1024 * 1024)
     #expect(standard.maxElapsed == .seconds(60))
+  }
+
+  @Test func testTimeoutRaceAcceptsOnlyFirstOutcomeAndResumesOnce() async throws {
+    // An outcome stored before attachment cannot be overwritten.
+    let earlyRace = TimeoutRace<String>()
+    #expect(earlyRace.finish(.success("stored")) == true)
+    #expect(earlyRace.finish(.failure(AnkiReviewHistoryError.failed(.timeout))) == false)
+    #expect(earlyRace.finish(.failure(CancellationError())) == false)
+    let earlyValue = try await withCheckedThrowingContinuation {
+      (continuation: CheckedContinuation<String, any Error>) in
+      earlyRace.attach(continuation)
+    }
+    #expect(earlyValue == "stored")
+
+    // Resuming an attached continuation also stores the accepted outcome.
+    let attachedRace = TimeoutRace<String>()
+    let attachedTask = await startAttachedRace(attachedRace)
+    #expect(attachedRace.finish(.success("first")) == true)
+    #expect(attachedRace.finish(.failure(AnkiReviewHistoryError.failed(.timeout))) == false)
+    #expect(attachedRace.finish(.failure(CancellationError())) == false)
+    let attachedValue = try await attachedTask.value
+    #expect(attachedValue == "first")
+
+    // Concurrent completion attempts accept exactly one winner and resume once.
+    let concurrentRace = TimeoutRace<Int>()
+    let concurrentTask = await startAttachedRace(concurrentRace)
+    let acceptedCount = await withTaskGroup(of: Bool.self, returning: Int.self) { group in
+      for index in 0..<8 {
+        group.addTask { concurrentRace.finish(.success(index)) }
+      }
+      var count = 0
+      for await accepted in group {
+        if accepted {
+          count += 1
+        }
+      }
+      return count
+    }
+    #expect(acceptedCount == 1)
+    let winner = try await concurrentTask.value
+    #expect((0..<8).contains(winner))
+  }
+
+  @Test func testTimeoutRacePublishesOutcomeBeforeCancellationEffects() async throws {
+    let cases: [(
+      name: String,
+      outcome: Result<String, any Error>,
+      competing: Result<String, any Error>
+    )] = [
+      (
+        "timeout",
+        .failure(AnkiReviewHistoryError.failed(.timeout)),
+        .failure(CancellationError())
+      ),
+      (
+        "caller cancellation",
+        .failure(CancellationError()),
+        .failure(AnkiReviewHistoryError.failed(.timeout))
+      ),
+    ]
+    for testCase in cases {
+      let race = TimeoutRace<String>()
+      let resultTask = await startAttachedRace(race)
+      var cancelRan = false
+      var competingAccepted = true
+      let accepted = race.finish(testCase.outcome, thenCancel: {
+        competingAccepted = race.finish(testCase.competing)
+        cancelRan = true
+      })
+      #expect(accepted == true, Comment(rawValue: testCase.name))
+      #expect(cancelRan, Comment(rawValue: testCase.name))
+      #expect(competingAccepted == false, Comment(rawValue: testCase.name))
+      do {
+        _ = try await resultTask.value
+        Issue.record("\(testCase.name): expected failure outcome")
+      } catch {
+        if testCase.name == "timeout" {
+          #expect(error as? AnkiReviewHistoryError == .failed(.timeout))
+        } else {
+          #expect(error is CancellationError)
+        }
+      }
+    }
   }
 
   @Test func testCancellationTimeoutAndPartialResponse() async {

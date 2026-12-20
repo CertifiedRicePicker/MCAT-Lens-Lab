@@ -171,16 +171,18 @@ public func retrieveAnkiReviewHistory(
 // Races the operation against a deadline without waiting for an uncooperative
 // operation task on exit. Cancellation is requested, but a transport that never
 // resumes may continue its detached task after this call has already failed.
-private final class TimeoutRace<T: Sendable>: @unchecked Sendable {
+// The first terminal outcome wins; later completion and cancellation attempts
+// cannot overwrite it. Internal so execution-order tests can pin the state.
+final class TimeoutRace<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var result: Result<T, any Error>?
+    private var outcome: Result<T, any Error>?
     private var continuation: CheckedContinuation<T, any Error>?
 
     func attach(_ continuation: CheckedContinuation<T, any Error>) {
         let immediate: Result<T, any Error>?
         lock.lock()
-        if let result {
-            immediate = result
+        if let outcome {
+            immediate = outcome
         } else {
             self.continuation = continuation
             immediate = nil
@@ -191,24 +193,34 @@ private final class TimeoutRace<T: Sendable>: @unchecked Sendable {
         }
     }
 
-    func finish(_ result: Result<T, any Error>) {
+    // Stores the first terminal outcome before resuming any attached waiter.
+    // Returns false when an outcome was already accepted.
+    @discardableResult
+    func finish(_ result: Result<T, any Error>) -> Bool {
         let waiting: CheckedContinuation<T, any Error>?
         lock.lock()
-        if self.result == nil {
-            if let continuation = self.continuation {
-                self.continuation = nil
-                waiting = continuation
-            } else {
-                self.result = result
-                waiting = nil
-            }
-        } else {
-            waiting = nil
+        guard outcome == nil else {
+            lock.unlock()
+            return false
         }
+        outcome = result
+        waiting = continuation
+        continuation = nil
         lock.unlock()
-        if let waiting {
-            waiting.resume(with: result)
-        }
+        waiting?.resume(with: result)
+        return true
+    }
+
+    // Publishes the intended outcome before cancellation effects run, so a
+    // cooperative operation cannot replace timeout or caller cancellation.
+    @discardableResult
+    func finish(
+        _ result: Result<T, any Error>,
+        thenCancel cancel: () -> Void
+    ) -> Bool {
+        let accepted = finish(result)
+        cancel()
+        return accepted
     }
 }
 
@@ -227,8 +239,9 @@ private func withOperationTimeout<T: Sendable>(
     let timeoutTask = _Concurrency.Task {
         do {
             try await _Concurrency.Task.sleep(for: timeout)
-            operationTask.cancel()
-            race.finish(.failure(AnkiReviewHistoryError.failed(.timeout)))
+            race.finish(.failure(AnkiReviewHistoryError.failed(.timeout))) {
+                operationTask.cancel()
+            }
         } catch {
             // The operation finished first or the caller was cancelled.
         }
@@ -242,9 +255,10 @@ private func withOperationTimeout<T: Sendable>(
             race.attach(continuation)
         }
     } onCancel: {
-        operationTask.cancel()
-        timeoutTask.cancel()
-        race.finish(.failure(CancellationError()))
+        race.finish(.failure(CancellationError())) {
+            operationTask.cancel()
+            timeoutTask.cancel()
+        }
     }
 }
 
