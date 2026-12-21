@@ -37,3 +37,30 @@ registered 198 tests and recorded 188 passed and 10 loopback bind failures in
 dashboard suite passed 16 tests. See
 [the dashboard documentation](../../ANKI-DECK-DASHBOARD.md) for limitations,
 including portable evidence ownership and synthetic-only scope.
+
+## Runtime engineering compatibility acceptance
+
+The accepted ANKI-RUNTIME Part A compatibility correction is Lab commit
+`37e6a6c3f1d2d272fca3c9118854afe5cbb2c34d` (tree
+`ce6052bf45fb51b2234179725a44a0ec7cf5729c`, parent
+`41d6ab30095d0dc0ba0292df3eadcd132f1c3760`). It changes only
+`prototype/Sources/LensCore/AnkiSnapshot.swift` and
+`prototype/Tests/LensCoreTests/AnkiSnapshotTests.swift`. It maps AnkiConnect
+error code 1005 to `AnkiSnapshotError.staleSession` during snapshot decoding
+and exposes `requiresCollectionIdentityInvalidation` for stale-session and
+collection-changed errors without exposing raw diagnostic text.
+
+Independent private acceptance of the runtime engineering candidate verified
+this shared source. The portable Swift suite passed 165 tests (161 LensCore
+tests in nine suites plus 4 private probe tests); focused snapshot tests passed
+46 and loopback transport tests passed 17. The separate private qualification
+tooling passed 22 Python tests independently. That private tooling, its
+protected custody details and live runtime access are not transferred to this
+public repository. No broad tests were rerun for the documentation-only
+integration branch.
+
+This remains synthetic-only. Actual Anki launch, live API requests, collection
+creation, add-on retrieval or installation, personal activation and release
+remain on HOLD. Earlier independent-sandbox loopback bind denials were
+environmental; no source change was made for them, and live runtime behaviour
+remains unverified.
