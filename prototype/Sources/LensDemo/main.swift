@@ -160,3 +160,144 @@ for priority in guidance {
     print("\(priority.kind): \(priority.id)")
     for reason in priority.reasons { print("  - \(reason)") }
 }
+
+// MARK: Synthetic Anki dashboard (generated fixtures only)
+
+print("\n5. Synthetic Anki deck scope and observed recall (generated fixtures; no live Anki connection)")
+
+func demoTimestamp(_ milliseconds: Int64) -> String {
+    let msPerDay: Int64 = 86_400_000
+    let days = milliseconds / msPerDay
+    let msOfDay = milliseconds - days * msPerDay
+    let z = days + 719_468
+    let era = (z >= 0 ? z : z - 146_096) / 146_097
+    let doe = z - era * 146_097
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = mp + (mp < 10 ? 3 : -9)
+    let year = Int(y + (m <= 2 ? 1 : 0))
+    return String(
+        format: "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
+        year, Int(m), Int(d),
+        msOfDay / 3_600_000, (msOfDay % 3_600_000) / 60_000, (msOfDay % 60_000) / 1_000, msOfDay % 1_000)
+}
+
+func demoReview(_ id: Int64, card: Int64, rating: String, previousDays: Int64, elapsed: Int64) -> String {
+    "{\"id\":\"\(id)\",\"cardId\":\"\(card)\",\"answeredAt\":\"\(demoTimestamp(id))\","
+        + "\"rating\":\"\(rating)\",\"interval\":{\"value\":1,\"unit\":\"days\"},"
+        + "\"previousInterval\":{\"value\":\(previousDays),\"unit\":\"days\"},"
+        + "\"factor\":{\"encoding\":\"unknown\",\"value\":2500},\"elapsedMs\":\(elapsed),"
+        + "\"kind\":\"review\",\"syncSequence\":0}"
+}
+
+let demoDecks: [(id: String, name: String, new: Int, learning: Int, review: Int, total: Int)] = [
+    ("1800000000100", "MCAT", 18, 4, 57, 79),
+    ("1800000000101", "MCAT::Biology", 12, 4, 38, 54),
+    ("1800000000102", "MCAT::CARS", 0, 0, 0, 0),
+    ("1800000000103", "MCAT::Chemistry", 6, 0, 19, 25),
+    ("1800000000201", "University::Organic Chemistry", 5, 1, 20, 26),
+    ("1800000000202", "University::Statistics", 3, 0, 8, 11),
+]
+let demoReviewItems = [
+    demoReview(36_000_123, card: 101, rating: "good", previousDays: 30, elapsed: 4000),
+    demoReview(118_800_000, card: 101, rating: "hard", previousDays: 2, elapsed: 3000),
+    demoReview(122_400_000, card: 202, rating: "easy", previousDays: 22, elapsed: 2000),
+    demoReview(201_600_000, card: 303, rating: "good", previousDays: 10, elapsed: 1500),
+    demoReview(302_400_000, card: 101, rating: "again", previousDays: 21, elapsed: 5000),
+]
+let demoReviewPage = "{\"items\":[\(demoReviewItems.joined(separator: ","))],\"nextCursor\":null}"
+
+func demoTransport(_ requestData: Data) async throws -> Data {
+    let request = (try JSONSerialization.jsonObject(with: requestData)) as? [String: Any] ?? [:]
+    let method = request["method"] as? String ?? ""
+    let id = request["id"] as? Int ?? -1
+    let params = request["params"] as? [String: Any]
+    let result: Any
+    switch method {
+    case AnkiMethod.apiDescribe.rawValue:
+        result = [
+            "apiMajor": 1, "ankiVersion": "fixture-only", "schema": [String: Any](), "limits": [String: Any](),
+            "methods": AnkiMethod.allCases.map { ["name": $0.rawValue, "available": true] as [String: Any] },
+        ]
+    case AnkiMethod.collectionGet.rawValue, "collection.get":
+        result = ["profile": "Main", "session": "sess-demo", "scheduler": "sm2"]
+    case AnkiMethod.decksList.rawValue:
+        result = demoDecks.map { ["id": $0.id, "name": $0.name, "kind": "normal"] as [String: Any] }
+    case AnkiMethod.decksGetCounts.rawValue:
+        let deck = (params?["deck"] as? [String: Any])?["id"] as? String ?? ""
+        let selected = demoDecks.first { $0.id == deck }
+        result = [
+            "deckId": deck, "new": selected?.new ?? 0, "learning": selected?.learning ?? 0,
+            "review": selected?.review ?? 0, "total": selected?.total ?? 0,
+        ]
+    case "reviews.list":
+        return Data("{\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":\(demoReviewPage)}".utf8)
+    default:
+        return Data("{\"jsonrpc\":\"2.0\",\"id\":\(id),\"error\":{\"code\":-32601,\"message\":\"unexpected\"}}".utf8)
+    }
+    return try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": result])
+}
+
+let demoTime = Date(timeIntervalSince1970: 1_800_000_000)
+let demoIdentity = AnkiDeckCatalogIdentity(profile: "Main", session: "sess-demo", scheduler: .sm2)!
+let demoCatalog = try AnkiDeckCatalog(
+    identity: demoIdentity,
+    decks: demoDecks.map { AnkiDeckDescriptor(id: AnkiEntityID($0.id)!, name: $0.name)! })
+var demoState = AnkiDeckSelectionState(catalog: demoCatalog)
+demoState.beginDraft()
+for id in ["1800000000100", "1800000000101", "1800000000102", "1800000000103"] {
+    _ = demoState.setDraftClassification(.mcat, for: AnkiEntityID(id)!)
+}
+_ = demoState.setDraftClassification(.otherActive, for: AnkiEntityID("1800000000201")!)
+_ = demoState.confirmDraft()
+var demoSnapshots: [AnkiEntityID: AnkiDeckSnapshotState] = [:]
+for deck in demoDecks {
+    let snapshot = try await assembleAnkiSnapshotAsync(
+        deckID: deck.id, retrievedAt: demoTime, transport: demoTransport)
+    demoSnapshots[snapshot.deckID] = AnkiDeckSnapshotState(snapshot: snapshot)
+}
+let demoWindow = AnkiRecallWindow(startMilliseconds: 0, endMilliseconds: 10 * 86_400_000)!
+let demoDay = AnkiDayBoundary(rolloverHour: 0, timeZoneIdentifier: "UTC")!
+let demoRecall = try await retrieveAnkiReviewHistory(
+    selector: .cards([AnkiEntityID("101")!, AnkiEntityID("202")!, AnkiEntityID("303")!]),
+    window: demoWindow, dayBoundary: demoDay, transport: demoTransport)
+let demoResolvedScope = resolveAnkiDeckScope(selection: demoState.confirmed, catalog: demoState.catalog)
+let demoBinding = AnkiRecallScopeBinding(
+    confirmedRevision: demoState.confirmedRevision,
+    catalogRevision: demoState.catalogRevision,
+    cardIDs: [101, 202, 303],
+    mcatDeckIDs: Set(demoResolvedScope.countedMCATDecks))
+let demoReport = assembleAnkiDeckDashboard(
+    state: demoState, snapshots: demoSnapshots,
+    recall: .retrieved(result: demoRecall, retrievedAt: demoTime, binding: demoBinding),
+    now: demoTime)
+print("State: \(demoReport.state) · synthetic demo data only · read-only; Anki remains authoritative")
+let demoNames = Dictionary(uniqueKeysWithValues: demoCatalog.decks.map { ($0.id, $0.name) })
+print("MCAT decks counted: " + demoReport.mcatCardScope.countedDeckIDs.map { demoNames[$0] ?? $0.rawValue }.joined(separator: ", "))
+print("Nested MCAT decks covered once: " + demoReport.resolvedScope.coveredNestedDecks.map { demoNames[$0] ?? $0.rawValue }.joined(separator: ", "))
+if let total = demoReport.mcatCardScope.freshCounts {
+    print("Confirmed MCAT card scope: \(total.total) cards (new \(total.new), learning \(total.learning), review \(total.review))")
+} else {
+    print("Confirmed MCAT card scope: unavailable or incomplete")
+}
+if let other = demoReport.otherActiveWorkload.freshCounts {
+    print("Other active workload (not MCAT analytics): \(other.total) cards")
+}
+print("Unclassified decks (not counted): " + demoReport.unclassifiedDeckIDs.map { demoNames[$0] ?? $0.rawValue }.joined(separator: ", "))
+if case .available(let recallView) = demoReport.recall {
+    let first = recallView.report.firstPerCardPerDay
+    func rate(_ metric: AnkiRecallMetric) -> String {
+        guard let value = metric.passRate else { return "not defined" }
+        return String(format: "%.1f%%", value * 100)
+    }
+    print("Observed recall (first eligible review per card and study day): \(first.all.numerator)/\(first.all.denominator) (\(rate(first.all))) across \(first.all.uniqueCardCount) unique cards")
+    print("Mature observed recall: \(first.mature.numerator)/\(first.mature.denominator) (\(rate(first.mature))) across \(first.mature.uniqueCardCount) unique cards")
+    print("Young observed recall: \(first.young.numerator)/\(first.young.denominator) (\(rate(first.young)))")
+    print("Disclosure: \(recallView.disclosure.disclosureSummary)")
+} else {
+    print("Observed recall: \(demoReport.recall)")
+}
+for limitation in demoReport.limitations { print("Limitation: \(limitation)") }
