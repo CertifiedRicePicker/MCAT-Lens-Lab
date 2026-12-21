@@ -25,8 +25,9 @@ review-history outcomes without adding a competing formula:
 - No Wilson interval, FSRS predicted retrievability, desired retention, due
   forecast, study-time estimate or automatic planner change is added.
 
-Everything is in memory. The native application is not changed by this Lab
-module; a separate authorized integration is needed before native UI can use it.
+Everything is in memory. This Lab module does not change the native application;
+native integration is maintained separately under its own authorization. It
+remains synthetic-only and adds no live Anki path.
 
 ## 2. Deck classification
 
@@ -146,6 +147,16 @@ confirmed MCAT decks (review history does not carry deck membership). Callers
 must derive the card IDs and deck IDs from current confirmed scope; this is
 reported as a fixed limitation.
 
+**Evidence ownership.** The portable API accepts caller-supplied snapshots and
+recall evidence. Keep all cached snapshots, revision counters and recall
+bindings with the dashboard state that produced them, and discard them when a
+state is recreated or diverges. A caller that imports evidence from another
+state can reproduce incorrect totals or recall (for example, 133 total after a
+moved-child revision collision, or 75% recall after state recreation with a
+changed child). The demo uses one state. Future cross-state reuse needs stronger
+binding to the full catalog or a state generation, with tests for changed
+ancestor coverage; a generation still cannot certify card membership.
+
 ## 6. Fixed limitations
 
 Every report includes UI-safe limitation strings: synthetic demo data only;
@@ -165,12 +176,23 @@ Environment: Apple Swift 6.4.4, arm64, macOS 27.4. All fixtures are synthetic.
 - Baseline at Lab main `1e9c06240140d46f583a31f651943b6c21917eb9`:
   `(cd prototype && swift test --disable-xctest -j 4)` -> 182 tests in 11
   suites passed.
-- ANKI-05 candidate: same command -> 194 tests in 12 suites passed (12 new
-  tests in `AnkiDeckDashboardTests`).
-- ANKI-05-FIX-01 correction candidate: same command -> 198 tests in 12 suites
-  passed (16 tests in `AnkiDeckDashboardTests`: 12 original plus 4 correction
-  regressions).
-- Focused: `--filter AnkiDeckDashboardTests` -> 16 tests passed.
+- Original ANKI-05 candidate `4666fd5bc87632aac1a02e372e91824704006f71`:
+  contributor-reported same command -> 194 tests in 12 suites passed (12 tests
+  in `AnkiDeckDashboardTests`). This is the original implementation evidence;
+  the retained logs below cover this candidate only.
+- ANKI-05-FIX-01 correction candidate `52939e4c34bc8c91108866ec9e416ef0fd49e318`:
+  contributor-reported same command -> 198 tests in 12 suites passed (16 tests
+  in `AnkiDeckDashboardTests`: 12 original plus 4 correction regressions). This
+  contributor result was not independently reproduced in full under the review
+  sandbox.
+- Independent sandboxed execution of the correction candidate: full suite
+  registered 198 tests; **188 passed and 10 loopback bind failures** in 12
+  suites. Rerun with `AnkiLoopbackQualificationTests` excluded: **187 passed**
+  in 11 suites. The ten failures were ephemeral loopback listener bind denials
+  in the existing Darwin socket suite, not dashboard projection failures.
+- Focused `--filter AnkiDeckDashboardTests` -> 16 tests passed. No hosted Linux
+  CI result is recorded for this prepared candidate; green public CI is required
+  before publication.
 
 The tests cover mixed MCAT/university/ignored/unclassified decks, explicit
 confirmation, draft cancellation, parent/child same-class counting, mixed-class
@@ -186,5 +208,33 @@ transport methods and deterministic ordering.
 
 Retained logs `docs/evidence/anki-05/baseline-test.log` and
 `docs/evidence/anki-05/final-test.log` are sanitized copies from the original
-ANKI-05 candidate. The ANKI-05-FIX-01 correction results are reported in the
-correction handoff.
+ANKI-05 candidate (`4666fd5bc87632aac1a02e372e91824704006f71`). They do not
+contain FIX-01 correction results. The FIX-01 results above come from the
+contributor report and independent review; no raw FIX-01 logs are retained in
+this repository. See [the evidence index](evidence/anki-05/README.md).
+
+## 8. Remaining live integration prerequisites
+
+This module is synthetic-only and is not qualified for live Anki use. Before
+live integration:
+
+- Keep the fixed four-method transport allowlist (`api.describe`,
+  `collection.get`, `decks.list`, `decks.getCounts`) and keep `reviews.list`
+  disabled through the real transport. Do not contact a live Anki collection or
+  wire live data into the dashboard without separate authorization.
+- Restrict identity surfaces that can reconstruct profile or session
+  identifiers, and sanitize raw API error payloads, catalog text and diagnostic
+  descriptions at display and log boundaries.
+- Obtain independently verified current card-to-deck membership before showing
+  any numeric observed recall. Native observed recall remains unavailable.
+  Review current-versus-historical membership, review-history pagination
+  completeness and deleted-card limitations.
+- Add a sequential-deck-read notice to the count presentation and correct
+  overlap/membership wording before live use; deck reads may reflect different
+  moments.
+- Complete distributed add-on/runtime qualification and reconciliation, real
+  session-rejection handling, and resolve or explicitly accept the Lab loopback
+  sandbox verification limitation.
+- Keep cached evidence with its producing state as described above; any future
+  cross-state portable reuse requires stronger binding to the full catalog or a
+  state generation, plus tests for changed ancestor coverage.
