@@ -20,6 +20,7 @@ struct AnkiSnapshotTests {
         #expect(!String(describing: error).contains(raw))
         #expect(!String(reflecting: error).contains(raw))
         #expect(String(describing: error) == error.localizedDescription)
+        #expect(!error.requiresCollectionIdentityInvalidation)
     }
 
     private let describeOK = #"{"apiMajor":1,"ankiVersion":"25.02.7","schema":{"version":1},"methods":[{"name":"api.describe","available":true,"reason":null},{"name":"collection.get","available":true,"reason":null},{"name":"decks.list","available":true,"reason":null},{"name":"decks.getCounts","available":true,"reason":null}],"limits":{"maxBatch":100}}"#
@@ -81,6 +82,12 @@ struct AnkiSnapshotTests {
 
     private func assemble(_ fake: FakeAnki, deckID: String = "1001") throws -> AnkiSnapshot {
         try assembleAnkiSnapshot(deckID: deckID, retrievedAt: t0, transport: fake.transport)
+    }
+
+    private func assembleAsync(_ fake: FakeAnki, deckID: String = "1001") async throws -> AnkiSnapshot {
+        try await assembleAnkiSnapshotAsync(deckID: deckID, retrievedAt: t0, transport: { data in
+            try fake.respond(to: data)
+        })
     }
 
     private func thrownError(_ body: () throws -> AnkiSnapshot) -> AnkiSnapshotError? {
@@ -301,10 +308,50 @@ struct AnkiSnapshotTests {
         #expect(thrownError { try assemble(f) } == .staleSession)
     }
 
+    @Test func reservedStaleSessionRPCErrorMapsAcrossSnapshotMethods() {
+        let rawMarker = "raw-stale-session-message-sess-A-profile-Main"
+        let cases: [(name: String, matches: (AnkiMethod, Int) -> Bool)] = [
+            ("decks.list", { method, _ in method == .decksList }),
+            ("decks.getCounts", { method, _ in method == .decksGetCounts }),
+            ("final collection.get", { method, id in method == .collectionGet && id == 5 }),
+        ]
+        for entry in cases {
+            let f = fake()
+            f.override = { method, id in
+                entry.matches(method, id)
+                    ? #"{"jsonrpc":"2.0","id":\#(id),"error":{"code":1005,"message":"\#(rawMarker)","data":{"type":"staleSession"}}}"#
+                    : nil
+            }
+            let error = thrownError { try assemble(f) }
+            #expect(error == .staleSession, "\(entry.name)")
+            #expect(error?.requiresCollectionIdentityInvalidation == true, "\(entry.name)")
+            #expect(error?.localizedDescription.contains(rawMarker) == false, "\(entry.name)")
+        }
+    }
+
+    @Test func asyncAssemblyMapsReservedStaleSessionRPCError() async {
+        let f = fake()
+        f.override = { method, id in
+            method == .decksGetCounts
+                ? #"{"jsonrpc":"2.0","id":\#(id),"error":{"code":1005,"message":"raw-async-stale-session"}}"#
+                : nil
+        }
+        do {
+            _ = try await assembleAsync(f)
+            Issue.record("Expected staleSession RPC error to be rejected")
+        } catch {
+            #expect(error as? AnkiSnapshotError == .staleSession)
+            #expect((error as? AnkiSnapshotError)?.requiresCollectionIdentityInvalidation == true)
+            #expect(error.localizedDescription.contains("raw-async-stale-session") == false)
+        }
+    }
+
     @Test func changedProfileDuringAssemblyIsRejected() {
         let f = fake()
         f.collectionResults = [collectionOK, #"{"profile":"Other","session":"sess-A","scheduler":"fsrs"}"#]
-        #expect(thrownError { try assemble(f) } == .collectionChanged)
+        let error = thrownError { try assemble(f) }
+        #expect(error == .collectionChanged)
+        #expect(error?.requiresCollectionIdentityInvalidation == true)
     }
 
     @Test func changedSchedulerDuringAssemblyIsRejected() {

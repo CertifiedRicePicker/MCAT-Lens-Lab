@@ -67,6 +67,17 @@ public struct AnkiSnapshotError: Error, Equatable, Sendable {
     public let summary: String
     private let diagnostic: Diagnostic
 
+    // Typed invalidation signal for callers of the privacy-preserving wrapper.
+    // Raw diagnostics stay private, and callers must not parse the summary text.
+    public var requiresCollectionIdentityInvalidation: Bool {
+        switch diagnostic {
+        case .staleSession, .collectionChanged:
+            return true
+        default:
+            return false
+        }
+    }
+
     private enum Diagnostic: Equatable, Sendable {
         case invalidDeckID
         case unsupportedAPIVersion(Int)
@@ -326,6 +337,10 @@ private func decodeRPCResponse<Payload: Decodable>(
         throw AnkiSnapshotError.responseIDMismatch(expected: id, actual: response.id)
     }
     if let failure = response.failure {
+        // AnkiConnect reserves code 1005 for staleSession, including collection-scoped reads.
+        if failure.code == 1005 {
+            throw AnkiSnapshotError.staleSession
+        }
         throw AnkiSnapshotError.apiError(code: failure.code, message: failure.message)
     }
     guard let payload = response.payload else { throw AnkiSnapshotError.malformedResponse(method) }
